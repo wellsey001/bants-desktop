@@ -238,7 +238,12 @@ B.servers = {
         S.updateChannel(ev.channelId, (c) => (ev.lastRead >= c.lastMessageId ? { ...c, unread: false, mentionCount: 0 } : c));
         S.changed();
         break;
+      case 'voice.state':
+        S.updateChannel(ev.channelId, (c) => ({ ...c, voiceMembers: ev.members }));
+        if (S.mode === 'servers') S.renderSide();
+        break;
       case 'channel.thread.create':
+
       case 'channel.thread.update':
         S.threads.set(ev.thread.id, ev.thread);
         break;
@@ -423,14 +428,25 @@ B.servers = {
     const S = B.servers;
     const icon = c.type === 'voice' ? '🔊' : c.type === 'announcement' ? '📣' : '#';
     const unread = c.unread || c.mentionCount;
-    return B.h('div.ch-row' + (c.id === S.activeChannel ? '.active' : '') + (unread ? '.unread' : ''), {
-      onclick: () => (c.type === 'voice' ? B.toast('Voice channels are coming in the next update') : S.openChannel(c.id)),
+    const inVoice = c.type === 'voice' && B.calls.state?.voice === c.id;
+    const row = B.h('div.ch-row' + (c.id === S.activeChannel || inVoice ? '.active' : '') + (unread ? '.unread' : ''), {
+      onclick: () => {
+        if (c.type !== 'voice') return S.openChannel(c.id);
+        if (!has(c.permissions, P.CONNECT)) return B.toast("You can't join this voice channel");
+        B.calls.joinVoice(c, `${c.name} · ${s.name}`);
+      },
       oncontextmenu: (e) => { e.preventDefault(); if (has(s.permissions, P.MANAGE_CHANNELS)) S.channelMenu(e.clientX, e.clientY, c); },
     },
     B.h('span.ch-ico', icon),
     B.h('span.ch-name', c.name),
     !c.syncPerms ? B.h('span', { title: 'Private' }, '🔒') : null,
     c.mentionCount ? B.h('div.badge', c.mentionCount) : null);
+    if (c.type !== 'voice' || !c.voiceMembers?.length) return row;
+    // Who's in the voice channel, under its name.
+    return [row, c.voiceMembers.map((v) => {
+      const m = S.member(s.id, v.id);
+      return B.h('div.vc-person', B.avatar(m?.user.displayName || '?', m?.user.avatar, 22), B.h('span', S.shown(m) || 'Someone'), v.muted ? B.h('span', { title: 'Muted' }, '🔇') : null);
+    })];
   },
 
   async open(serverId) {

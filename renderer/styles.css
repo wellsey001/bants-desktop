@@ -300,3 +300,19 @@ audio { width: 260px; margin: 2px 0; }
 .pin-card { padding: 10px; margin-bottom: 8px; box-shadow: none; }
 .pin-card .time { font-size: 11.5px; color: var(--muted); }
 select.field { width: 100%; border: var(--chunk); border-radius: 12px; padding: 9px 10px; background: var(--card); color: var(--text); }
+
+/* Voice channels */
+.vc-person { display: flex; align-items: center; gap: 8px; padding: 3px 10px 3px 38px; font-size: 13.5px; font-weight: 600; }
+.call.voice-panel { inset: auto auto 14px 14px; width: 312px; height: auto; background: var(--green); color: #111; padding: 10px 12px; align-items: stretch; z-index: 45; border-radius: 16px; }
+.voice-panel .vp-top { display: flex; align-items: center; gap: 8px; }
+.voice-panel .vp-ico { font-size: 20px; }
+.voice-panel .vp-what { flex: 1; min-width: 0; }
+.voice-panel .vp-what b { display: block; font-family: Bricolage, sans-serif; font-weight: 800; }
+.voice-panel .vp-what span { display: block; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.voice-panel .icon-btn { width: 34px; height: 34px; font-size: 15px; color: #111; }
+.voice-panel .icon-btn.off { background: #555; color: #fff; }
+.voice-panel .icon-btn.end { background: #E5484D; color: #fff; }
+.voice-panel .vp-people { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
+.voice-panel .vp-alone { font-size: 12.5px; }
+.voice-panel .status { font-size: 12px; margin-top: 6px; opacity: 0.85; }
+body:has(.voice-panel) .server-side, body:has(.voice-panel) .chat-list { padding-bottom: 140px; }

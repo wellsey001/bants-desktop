@@ -245,7 +245,7 @@ B.store = {
         if (ev.type === 'contact.request') B.notify?.plain('New contact request', `${ev.from?.displayName || 'Someone'} wants to add you. Accept it in the Bants phone app.`);
         break;
     }
-    if (ev.type?.startsWith('call.')) B.calls?.onEvent(ev);
+    if (ev.type?.startsWith('call.') || (ev.type === 'error' && ev.clientId === 'call')) B.calls?.onEvent(ev);
   },
 
   // ───────────── actions ─────────────

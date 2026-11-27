@@ -29,6 +29,30 @@ B.calls = {
     if (!B.realtime.send({ type: 'call.start', conversationId: conv.id, video, clientId: 'call' })) B.calls.finish("You're offline");
   },
 
+  // ───────────── voice channels ─────────────
+
+  /** Drop into a server voice channel. If you're already in one, you hop across. */
+  async joinVoice(channel, title) {
+    const cur = B.calls.state;
+    if (cur) {
+      if (cur.voice === channel.id) return;
+      if (!cur.voice) return B.toast('Hang up your call first');
+      B.calls.hangUp(true);
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    B.calls.state = {
+      callId: null, convId: 0, group: true, voice: channel.id, serverId: channel.serverId, video: false, incoming: false, status: 'connecting',
+      peerId: 0, peerName: title, peerAvatar: null, participants: new Map(), muted: false, cameraOn: false,
+    };
+    B.calls.render();
+    try {
+      await B.calls.getMedia(false);
+    } catch {
+      return B.calls.finish("Couldn't use your microphone");
+    }
+    if (!B.realtime.send({ type: 'voice.join', channelId: channel.id, clientId: 'call' })) B.calls.finish("You're offline");
+  },
+
   incoming(ev) {
     if (B.calls.state) return; // busy: the server tells them
     const call = ev.call;
@@ -69,17 +93,18 @@ B.calls = {
     B.calls.finish(null);
   },
 
-  hangUp() {
+  hangUp(quiet = false) {
     const st = B.calls.state;
     if (!st) return;
     if (st.callId) B.realtime.send({ type: 'call.end', callId: st.callId });
-    B.calls.finish(st.answeredAt ? 'Call ended' : null);
+    B.calls.finish(quiet ? null : st.voice ? 'Left voice' : st.answeredAt ? 'Call ended' : null);
   },
 
   toggleMute() {
     const st = B.calls.state;
     st.muted = !st.muted;
     B.calls.local?.getAudioTracks().forEach((t) => (t.enabled = !st.muted));
+    if (st.voice && st.callId) B.realtime.send({ type: 'voice.update', muted: st.muted });
     B.calls.render();
   },
 
@@ -117,7 +142,12 @@ B.calls = {
         if (!st?.group) return;
         st.callId = callId;
         for (const p of ev.participants || []) st.participants.set(p.id, p);
-        st.status = st.participants.size ? 'connecting' : 'ringing';
+        if (st.voice) {
+          // A voice channel with nobody else in it is still "connected": you're just early.
+          st.status = st.participants.size ? 'connecting' : 'active';
+          st.answeredAt = st.answeredAt || Date.now();
+          if (st.muted) B.realtime.send({ type: 'voice.update', muted: true });
+        } else st.status = st.participants.size ? 'connecting' : 'ringing';
         if (st.participants.size) B.calls.stopRing();
         B.calls.render();
         for (const p of ev.participants || []) B.calls.peer(p.id).then(() => B.calls.offer(p.id));
@@ -144,12 +174,16 @@ B.calls = {
       }
       case 'call.ended': {
         if (!st || (st.callId && st.callId !== callId)) return;
+        if (st.voice) {
+          B.calls.finish({ removed: 'You were removed from the voice channel', channel_deleted: 'The voice channel was deleted' }[ev.reason] || 'Left voice');
+          break;
+        }
         const text = { declined: st.group ? 'Nobody picked up' : `${st.peerName} is busy`, busy: `${st.peerName} is on another call`, missed: st.incoming ? null : 'No answer', answered_elsewhere: null, declined_elsewhere: null, cancelled: null }[ev.reason];
         B.calls.finish(text === undefined ? 'Call ended' : text);
         break;
       }
       case 'error':
-        if (ev.clientId === 'call' && st?.status === 'calling') B.calls.finish(ev.error || "Couldn't start the call");
+        if (ev.clientId === 'call' && (st?.status === 'calling' || (st?.voice && !st.callId))) B.calls.finish(ev.error || "Couldn't start the call");
         break;
     }
   },
@@ -277,6 +311,7 @@ B.calls = {
     if (text && st) {
       B.calls.el?.querySelector('.status') && (B.calls.el.querySelector('.status').textContent = text);
       B.calls.el?.querySelector('.controls')?.remove();
+      B.calls.el?.querySelectorAll('button').forEach((b) => b.remove());
       setTimeout(() => { if (!B.calls.state) { B.calls.el?.remove(); B.calls.el = null; } }, 1600);
     } else {
       B.calls.el?.remove();
@@ -331,6 +366,7 @@ B.calls = {
     }
     if (st.status === 'active' && !B.calls.timer) B.calls.timer = setInterval(() => B.calls.renderStatus(), 1000);
 
+    if (st.voice) return B.calls.renderVoice();
     const el = B.calls.el;
     const streams = [...B.calls.peers.values()];
     const hasRemoteVideo = st.video && streams.some((p) => p.stream.getVideoTracks().length);
@@ -382,6 +418,25 @@ B.calls = {
     el.replaceChildren(...parts);
   },
 
+  /** Voice channels get a small panel in the corner, so you can keep chatting. */
+  renderVoice() {
+    const st = B.calls.state;
+    const el = B.calls.el;
+    el.className = 'call voice-panel chunky';
+    const people = [...st.participants.values()];
+    el.replaceChildren(
+      B.h('div.vp-top',
+        B.h('span.vp-ico', '🔊'),
+        B.h('div.vp-what', B.h('b', st.status === 'active' ? 'Voice connected' : 'Connecting…'), B.h('span', st.peerName)),
+        B.h('button.icon-btn' + (st.muted ? '.off' : ''), { title: st.muted ? 'Unmute' : 'Mute', onclick: () => B.calls.toggleMute() }, st.muted ? '🔇' : '🎙'),
+        B.h('button.icon-btn.end', { title: 'Leave voice', onclick: () => B.calls.hangUp() }, '✆')),
+      B.h('div.vp-people', people.length ? people.map((p) => B.h('span.vp-person', { title: p.displayName }, B.avatar(p.displayName, p.avatar, 26))) : B.h('span.vp-alone', "Just you so far")),
+      B.h('div.status', B.calls.statusText()),
+      // Audio from everyone else plays through hidden elements.
+      ...[...B.calls.peers.values()].map((p) => B.calls.media(p.stream, true)),
+    );
+  },
+
   /** A <video> (or hidden one for audio) playing a stream. */
   media(stream, audioOnly, cls = '') {
     const v = B.h('video' + (cls ? '.' + cls : ''), { autoplay: true, playsInline: true });
@@ -399,7 +454,7 @@ B.calls = {
       case 'ringing': return st.group ? 'Ringing the group…' : 'Ringing…';
       case 'incoming': return st.group ? `${st.callerName || 'Someone'} is calling the group` : st.video ? 'Incoming video call' : 'Incoming voice call';
       case 'connecting': return 'Connecting…';
-      case 'active': return (st.group ? `${st.participants.size + 1} on the call · ` : '') + B.duration(Date.now() - st.answeredAt);
+      case 'active': return st.voice ? `${st.participants.size + 1} in voice · ${B.duration(Date.now() - st.answeredAt)}` : (st.group ? `${st.participants.size + 1} on the call · ` : '') + B.duration(Date.now() - st.answeredAt);
       default: return '';
     }
   },
