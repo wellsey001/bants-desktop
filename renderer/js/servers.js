@@ -1,0 +1,1131 @@
+// Servers: Discord-style communities next to your chats. The switch at the top of the sidebar
+// flips between Chats and Servers. Talks to bants-server's /api/servers routes.
+const P = {
+  VIEW_CHANNEL: 1 << 0, SEND_MESSAGES: 1 << 1, READ_HISTORY: 1 << 2, ATTACH_FILES: 1 << 3, EMBED_LINKS: 1 << 4,
+  ADD_REACTIONS: 1 << 5, MENTION_EVERYONE: 1 << 7, MANAGE_MESSAGES: 1 << 8, CREATE_THREADS: 1 << 9,
+  SEND_IN_THREADS: 1 << 10, MANAGE_THREADS: 1 << 11, CONNECT: 1 << 12, SPEAK: 1 << 13, VIDEO: 1 << 14,
+  MUTE_MEMBERS: 1 << 15, MOVE_MEMBERS: 1 << 17, CREATE_INVITE: 1 << 18, CHANGE_NICKNAME: 1 << 19,
+  MANAGE_NICKNAMES: 1 << 20, MANAGE_CHANNELS: 1 << 22, MANAGE_ROLES: 1 << 23, KICK_MEMBERS: 1 << 24,
+  BAN_MEMBERS: 1 << 25, TIMEOUT_MEMBERS: 1 << 26, VIEW_AUDIT_LOG: 1 << 27, MANAGE_SERVER: 1 << 28, ADMINISTRATOR: 1 << 29,
+};
+const has = (perms, bit) => (perms & bit) === bit;
+
+const PERM_GROUPS = [
+  ['General', [[P.VIEW_CHANNEL, 'See channels'], [P.CREATE_INVITE, 'Create invites'], [P.CHANGE_NICKNAME, 'Change own nickname']]],
+  ['Messages', [[P.SEND_MESSAGES, 'Send messages'], [P.READ_HISTORY, 'Read message history'], [P.ATTACH_FILES, 'Attach files'], [P.EMBED_LINKS, 'Link previews'],
+    [P.ADD_REACTIONS, 'Add reactions'], [P.MENTION_EVERYONE, 'Ping @everyone and any role'], [P.CREATE_THREADS, 'Start threads'], [P.SEND_IN_THREADS, 'Talk in threads']]],
+  ['Voice', [[P.CONNECT, 'Join voice channels'], [P.SPEAK, 'Speak'], [P.VIDEO, 'Camera and screen share']]],
+  ['Moderation', [[P.MANAGE_MESSAGES, 'Delete and pin messages'], [P.MANAGE_THREADS, 'Manage threads'], [P.MANAGE_NICKNAMES, "Change other people's nicknames"],
+    [P.TIMEOUT_MEMBERS, 'Time people out'], [P.KICK_MEMBERS, 'Kick people'], [P.BAN_MEMBERS, 'Ban people'], [P.MUTE_MEMBERS, 'Mute people in voice'],
+    [P.MOVE_MEMBERS, 'Move people between voice channels'], [P.VIEW_AUDIT_LOG, 'See the audit log']]],
+  ['Admin', [[P.MANAGE_CHANNELS, 'Manage channels'], [P.MANAGE_ROLES, 'Manage roles'], [P.MANAGE_SERVER, 'Manage server'], [P.ADMINISTRATOR, 'Administrator (can do everything)']]],
+];
+const PALETTE = [0x5B4BFF, 0xFF4D8D, 0x00A88F, 0xFF8A00, 0x2D8CFF, 0x9B51E0, 0xE5484D, 0x3D9A50, 0xFFD23F];
+/** replaceChildren that accepts nested lists and skips nulls. */
+const fill = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
+const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+
+B.servers = {
+  available: false,
+  mode: localStorage.getItem('homeMode') === 'servers' ? 'servers' : 'chats',
+  servers: new Map(), // id -> server
+  messages: new Map(), // channelId -> [message]
+  hasMore: new Map(),
+  members: new Map(), // serverId -> [member]
+  threads: new Map(), // threadId -> channel
+  typing: new Map(), // channelId -> Map(userId -> expiry)
+  openServer: null,
+  activeChannel: null,
+  replyTo: null,
+  editing: null,
+  lastTyping: 0,
+
+  // ───────────── start-up ─────────────
+
+  init() {
+    const S = B.servers;
+    S.available = !!B.store.serverInfo?.servers;
+    if (!S.available) S.mode = 'chats';
+    B.realtime.on((ev) => S.handle(ev));
+    if (S.available) S.load().catch(() => {});
+    setInterval(() => {
+      const now = Date.now();
+      for (const [cid, m] of S.typing) {
+        let changed = false;
+        for (const [uid, exp] of m) if (exp < now) { m.delete(uid); changed = true; }
+        if (changed && cid === S.activeChannel) S.renderTyping();
+      }
+    }, 2000);
+  },
+
+  async load() {
+    const list = await B.api.get('/api/servers');
+    B.servers.servers = new Map(list.map((s) => [s.id, s]));
+    B.servers.changed();
+  },
+
+  /** Something changed: redraw whatever's on screen. */
+  changed() {
+    const S = B.servers;
+    B.ui.renderSwitch?.();
+    if (S.mode === 'servers') S.renderSide();
+  },
+
+  setMode(mode) {
+    const S = B.servers;
+    S.mode = mode;
+    localStorage.setItem('homeMode', mode);
+    B.ui.applyMode();
+  },
+
+  // ───────────── helpers ─────────────
+
+  channel(id) {
+    for (const s of B.servers.servers.values()) {
+      const c = s.channels.find((x) => x.id === id);
+      if (c) return c;
+    }
+    return B.servers.threads.get(id) || null;
+  },
+  serverOf(c) {
+    return c ? B.servers.servers.get(c.serverId) : null;
+  },
+  member(serverId, userId) {
+    return (B.servers.members.get(serverId) || []).find((m) => m.user.id === userId) || null;
+  },
+  shown(a) {
+    return a?.nickname || a?.displayName || a?.user?.displayName || 'Someone';
+  },
+  nameColour(serverId, userId) {
+    const s = B.servers.servers.get(serverId);
+    const m = B.servers.member(serverId, userId);
+    if (!s || !m) return null;
+    const r = s.roles.filter((x) => m.roleIds.includes(x.id) && x.colour != null).sort((a, b) => b.position - a.position)[0];
+    return r ? hex(r.colour) : null;
+  },
+  topPosition(s, userId, roleIds) {
+    if (s.ownerId === userId) return Infinity;
+    return Math.max(0, ...s.roles.filter((r) => roleIds.includes(r.id)).map((r) => r.position));
+  },
+  totalPings() {
+    let n = 0;
+    for (const s of B.servers.servers.values()) n += s.mentionCount || 0;
+    return n;
+  },
+  anyUnread() {
+    for (const s of B.servers.servers.values()) if (s.unread && !s.me?.muted) return true;
+    return false;
+  },
+  updateChannel(id, change) {
+    const S = B.servers;
+    const t = S.threads.get(id);
+    if (t) S.threads.set(id, change(t));
+    for (const s of S.servers.values()) {
+      const i = s.channels.findIndex((c) => c.id === id);
+      if (i < 0) continue;
+      s.channels[i] = change(s.channels[i]);
+      s.unread = s.channels.some((c) => c.unread);
+      s.mentionCount = s.channels.reduce((n, c) => n + (c.mentionCount || 0), 0);
+    }
+  },
+  put(channelId, incoming) {
+    const S = B.servers;
+    const map = new Map((S.messages.get(channelId) || []).map((m) => [m.id, m]));
+    for (const m of incoming) {
+      if (m.clientId) for (const [k, v] of map) if (v.pending && v.clientId === m.clientId) map.delete(k);
+      map.set(m.id, m);
+    }
+    const all = [...map.values()];
+    const real = all.filter((m) => !m.pending && !m.failed).sort((a, b) => a.id - b.id);
+    const local = all.filter((m) => m.pending || m.failed).sort((a, b) => a.createdAt - b.createdAt);
+    S.messages.set(channelId, [...real, ...local]);
+  },
+
+  // ───────────── live events ─────────────
+
+  handle(ev) {
+    const S = B.servers;
+    switch (ev.type) {
+      case '_connected':
+        B.api.get('/api/server').then((info) => {
+          const was = S.available;
+          S.available = !!info?.servers;
+          B.store.serverInfo = info || B.store.serverInfo;
+          if (S.available) S.load().catch(() => {});
+          if (was !== S.available) B.ui.applyMode();
+        }).catch(() => {});
+        if (S.activeChannel) S.loadMessages(S.activeChannel).catch(() => {});
+        break;
+      case 'server.add':
+      case 'server.update':
+        S.servers.set(ev.server.id, ev.server);
+        S.changed();
+        if (S.activeChannel && S.channel(S.activeChannel)?.serverId === ev.server.id) S.renderHead();
+        break;
+      case 'server.remove': {
+        S.servers.delete(ev.serverId);
+        if (S.openServer === ev.serverId) {
+          S.openServer = null;
+          S.openChannel(null);
+        }
+        S.changed();
+        break;
+      }
+      case 'server.member.add':
+      case 'server.member.update': {
+        const list = S.members.get(ev.serverId);
+        if (list) S.members.set(ev.serverId, [...list.filter((m) => m.user.id !== ev.member.user.id), ev.member]);
+        if (ev.type === 'server.member.add') { const s = S.servers.get(ev.serverId); if (s) s.memberCount++; }
+        break;
+      }
+      case 'server.member.remove': {
+        const list = S.members.get(ev.serverId);
+        if (list) S.members.set(ev.serverId, list.filter((m) => m.user.id !== ev.userId));
+        const s = S.servers.get(ev.serverId);
+        if (s) s.memberCount = Math.max(0, s.memberCount - 1);
+        break;
+      }
+      case 'server.presence':
+        for (const list of S.members.values()) for (const m of list) if (m.user.id === ev.userId) m.online = ev.online;
+        break;
+      case 'channel.message': {
+        const m = ev.message;
+        S.put(m.channelId, [m]);
+        S.typing.get(m.channelId)?.delete(m.author?.id);
+        const mine = m.author?.id === B.store.me?.id;
+        const looking = S.mode === 'servers' && S.activeChannel === m.channelId && document.hasFocus();
+        if (mine || looking) {
+          S.updateChannel(m.channelId, (c) => ({ ...c, lastMessageId: m.id }));
+          if (looking && !mine) S.markRead(m.channelId, true);
+        } else {
+          S.updateChannel(m.channelId, (c) => ({ ...c, lastMessageId: m.id, unread: true, mentionCount: (c.mentionCount || 0) + (ev.mentioned ? 1 : 0) }));
+          const s = S.servers.get(m.serverId);
+          if (ev.mentioned && !s?.me?.muted) {
+            B.sounds.play('mention');
+            const c = S.channel(m.channelId);
+            B.notify.plain(`${S.shown(m.author)} in ${s?.name || 'a server'}`, `#${c?.name || ''}: ${S.plain(m.body, m.serverId)}`.slice(0, 200), true);
+          }
+        }
+        if (m.channelId === S.activeChannel) { S.renderMessages(); S.renderTyping(); }
+        S.changed();
+        break;
+      }
+      case 'channel.message.update':
+        if (S.messages.has(ev.message.channelId)) {
+          S.put(ev.message.channelId, [ev.message]);
+          if (ev.message.channelId === S.activeChannel) S.renderMessages();
+        }
+        break;
+      case 'channel.message.delete': {
+        const list = S.messages.get(ev.channelId);
+        if (list) S.messages.set(ev.channelId, list.filter((m) => m.id !== ev.messageId));
+        if (ev.channelId === S.activeChannel) S.renderMessages();
+        break;
+      }
+      case 'channel.reaction': {
+        if (ev.userId === B.store.me?.id) break;
+        S.applyReaction(ev.channelId, ev.messageId, ev.userId, ev.emoji, ev.added);
+        if (ev.channelId === S.activeChannel) S.renderMessages();
+        break;
+      }
+      case 'channel.typing': {
+        if (!S.typing.has(ev.channelId)) S.typing.set(ev.channelId, new Map());
+        S.typing.get(ev.channelId).set(ev.userId, Date.now() + 8000);
+        if (ev.channelId === S.activeChannel) S.renderTyping();
+        break;
+      }
+      case 'channel.read':
+        S.updateChannel(ev.channelId, (c) => (ev.lastRead >= c.lastMessageId ? { ...c, unread: false, mentionCount: 0 } : c));
+        S.changed();
+        break;
+      case 'channel.thread.create':
+      case 'channel.thread.update':
+        S.threads.set(ev.thread.id, ev.thread);
+        break;
+      case 'channel.thread.delete':
+        S.threads.delete(ev.threadId);
+        if (S.activeChannel === ev.threadId) S.openChannel(ev.parentId);
+        break;
+    }
+  },
+
+  applyReaction(channelId, messageId, userId, emoji, added) {
+    const m = (B.servers.messages.get(channelId) || []).find((x) => x.id === messageId);
+    if (!m) return;
+    let r = m.reactions.find((x) => x.emoji === emoji);
+    if (added) {
+      if (!r) m.reactions.push((r = { emoji, userIds: [] }));
+      if (!r.userIds.includes(userId)) r.userIds.push(userId);
+    } else if (r) {
+      r.userIds = r.userIds.filter((u) => u !== userId);
+      if (!r.userIds.length) m.reactions = m.reactions.filter((x) => x !== r);
+    }
+  },
+
+  // ───────────── actions ─────────────
+
+  async loadMessages(channelId, older = false) {
+    const S = B.servers;
+    const have = (S.messages.get(channelId) || []).filter((m) => !m.pending && !m.failed);
+    const q = older && have.length ? `?limit=50&before=${have[0].id}` : '?limit=50';
+    const page = await B.api.get(`/api/channels/${channelId}/messages${q}`);
+    if (!older) {
+      const local = (S.messages.get(channelId) || []).filter((m) => m.pending || m.failed);
+      S.messages.set(channelId, []);
+      S.put(channelId, [...page, ...local]);
+    } else S.put(channelId, page);
+    S.hasMore.set(channelId, page.length >= 50);
+    if (channelId === S.activeChannel) S.renderMessages(older);
+  },
+
+  async loadMembers(serverId) {
+    B.servers.members.set(serverId, await B.api.get(`/api/servers/${serverId}/members`));
+  },
+
+  /** "@username" becomes a proper mention for anyone in the server. */
+  withMentions(serverId, text) {
+    const people = new Map((B.servers.members.get(serverId) || []).map((m) => [m.user.username.toLowerCase(), m]));
+    return text.replace(/(^|\s)@([A-Za-z0-9_.]{3,24})/g, (all, pre, name) => {
+      const m = people.get(name.toLowerCase());
+      return m ? `${pre}<@${m.user.id}>` : all;
+    });
+  },
+
+  /** Mention tokens back to readable names. */
+  plain(body, serverId) {
+    return String(body || '').replace(/<@(\d+)>/g, (_, id) => '@' + (B.servers.member(serverId, Number(id))?.user.username || 'someone'));
+  },
+
+  async send(channelId, text, replyTo) {
+    const S = B.servers;
+    const c = S.channel(channelId);
+    const body = S.withMentions(c.serverId, text.trim());
+    if (!body) return;
+    const me = B.store.me;
+    const local = {
+      id: -Date.now(), channelId, serverId: c.serverId, clientId: B.uuid(), kind: 'default',
+      author: { id: me.id, username: me.username, displayName: me.displayName, avatar: me.avatar, nickname: S.servers.get(c.serverId)?.me?.nickname },
+      body, replyTo: replyTo || null, createdAt: Date.now(), reactions: [], attachments: [], pending: true,
+    };
+    S.put(channelId, [local]);
+    S.renderMessages();
+    S.deliver(local);
+  },
+
+  async deliver(local) {
+    const S = B.servers;
+    try {
+      const m = await B.api.post(`/api/channels/${local.channelId}/messages`, { body: local.body, clientId: local.clientId, replyTo: local.replyTo || undefined });
+      S.put(local.channelId, [m]);
+      B.sounds.play('sent');
+    } catch (e) {
+      local.pending = false;
+      local.failed = true;
+      B.toast(e.message);
+    }
+    if (local.channelId === S.activeChannel) S.renderMessages();
+  },
+
+  markRead(channelId, force = false) {
+    const S = B.servers;
+    const c = S.channel(channelId);
+    if (!c || (!force && !c.unread && !c.mentionCount)) return;
+    S.updateChannel(channelId, (x) => ({ ...x, unread: false, mentionCount: 0 }));
+    if (!B.realtime.send({ type: 'channel.read', channelId })) B.api.post(`/api/channels/${channelId}/read`).catch(() => {});
+    S.changed();
+  },
+
+  async react(m, emoji) {
+    const mine = m.reactions.find((r) => r.emoji === emoji)?.userIds.includes(B.store.me.id);
+    const path = `/api/channel-messages/${m.id}/reactions/${encodeURIComponent(emoji)}`;
+    if (mine) await B.api.del(path);
+    else await B.api.request('PUT', path, {});
+    B.servers.applyReaction(m.channelId, m.id, B.store.me.id, emoji, !mine);
+    if (!mine) {
+      const recent = JSON.parse(localStorage.getItem('recentReactions') || '[]').filter((e) => e !== emoji);
+      localStorage.setItem('recentReactions', JSON.stringify([emoji, ...recent].slice(0, 12)));
+    }
+    B.servers.renderMessages();
+  },
+
+  // ───────────── sidebar ─────────────
+
+  renderSide() {
+    const S = B.servers;
+    const el = B.ui.serverSide;
+    if (!el) return;
+    const s = S.openServer ? S.servers.get(S.openServer) : null;
+    if (!s) {
+      const list = [...S.servers.values()].sort((a, b) => (a.me?.position || 0) - (b.me?.position || 0) || a.id - b.id);
+      fill(el,
+        B.h('div.srv-actions',
+          B.h('button.btn', { onclick: () => S.createDialog() }, '＋ Start a server'),
+          B.h('button.btn.white', { onclick: () => S.joinDialog() }, 'Join one')),
+        list.length ? list.map((x) => S.serverRow(x)) : B.h('div.system', 'No servers yet. Start one for the lads, or join with an invite code.'),
+      );
+      return;
+    }
+    const perms = s.permissions;
+    const top = s.channels.filter((c) => !c.parentId && c.type !== 'category').sort((a, b) => a.position - b.position);
+    const cats = s.channels.filter((c) => c.type === 'category').sort((a, b) => a.position - b.position);
+    const collapsed = JSON.parse(localStorage.getItem('collapsedCats') || '[]');
+    const catBlocks = cats.map((cat) => {
+      const shut = collapsed.includes(cat.id);
+      const kids = s.channels.filter((c) => c.parentId === cat.id).sort((a, b) => a.position - b.position);
+      return [
+        B.h('div.cat', {
+          onclick: () => {
+            const now = shut ? collapsed.filter((x) => x !== cat.id) : [...collapsed, cat.id];
+            localStorage.setItem('collapsedCats', JSON.stringify(now));
+            S.renderSide();
+          },
+          oncontextmenu: (e) => { e.preventDefault(); if (has(perms, P.MANAGE_CHANNELS)) S.channelMenu(e.clientX, e.clientY, cat); },
+        }, B.h('span', shut ? '▸' : '▾'), B.h('span.cat-name', cat.name.toUpperCase()),
+        has(perms, P.MANAGE_CHANNELS) ? B.h('button.icon-btn.flat.tiny', { title: 'New channel', onclick: (e) => { e.stopPropagation(); S.channelDialog(s, cat.id); } }, '＋') : null),
+        shut ? null : kids.map((c) => S.channelRow(s, c)),
+      ];
+    });
+    fill(el,
+      B.h('div.srv-head.chunky',
+        B.h('button.icon-btn.flat', { title: 'All servers', onclick: () => { S.openServer = null; S.openChannel(null); S.renderSide(); } }, '←'),
+        S.icon(s, 34),
+        B.h('div.srv-name', { title: s.name }, s.name),
+        B.h('button.icon-btn.flat', { title: 'Server menu', onclick: (e) => S.serverMenu(e.clientX, e.clientY, s) }, '⋯')),
+      s.description ? B.h('div.srv-desc', s.description) : null,
+      top.map((c) => S.channelRow(s, c)),
+      catBlocks,
+    );
+  },
+
+  icon(s, size) {
+    if (s.icon) return B.avatar(s.name, s.icon, size, true);
+    const el = B.avatar(s.name, null, size, true);
+    return el;
+  },
+
+  serverRow(s) {
+    const S = B.servers;
+    const muted = s.me?.muted;
+    return B.h('div.chat-row.chunky' + (s.unread && !muted ? '.unread' : ''), {
+      onclick: () => S.open(s.id),
+      oncontextmenu: (e) => { e.preventDefault(); S.serverMenu(e.clientX, e.clientY, s); },
+    },
+    S.icon(s, 46),
+    B.h('div.meta',
+      B.h('div.top', B.h('div.name', s.name)),
+      B.h('div.bottom',
+        B.h('div.last', s.memberCount === 1 ? 'Just you so far' : `${s.memberCount} members`),
+        muted ? B.h('span', { title: 'Muted' }, '🔕') : null,
+        s.mentionCount ? B.h('div.badge', s.mentionCount > 99 ? '99+' : s.mentionCount) : s.unread && !muted ? B.h('div.unread-dot') : null)));
+  },
+
+  channelRow(s, c) {
+    const S = B.servers;
+    const icon = c.type === 'voice' ? '🔊' : c.type === 'announcement' ? '📣' : '#';
+    const unread = c.unread || c.mentionCount;
+    return B.h('div.ch-row' + (c.id === S.activeChannel ? '.active' : '') + (unread ? '.unread' : ''), {
+      onclick: () => (c.type === 'voice' ? B.toast('Voice channels are coming in the next update') : S.openChannel(c.id)),
+      oncontextmenu: (e) => { e.preventDefault(); if (has(s.permissions, P.MANAGE_CHANNELS)) S.channelMenu(e.clientX, e.clientY, c); },
+    },
+    B.h('span.ch-ico', icon),
+    B.h('span.ch-name', c.name),
+    !c.syncPerms ? B.h('span', { title: 'Private' }, '🔒') : null,
+    c.mentionCount ? B.h('div.badge', c.mentionCount) : null);
+  },
+
+  async open(serverId) {
+    const S = B.servers;
+    S.openServer = serverId;
+    S.renderSide();
+    S.loadMembers(serverId).catch(() => {});
+    try {
+      const s = await B.api.get(`/api/servers/${serverId}`);
+      S.servers.set(s.id, s);
+      S.renderSide();
+      // Land in the first text channel with something unread, or the first one.
+      const texts = s.channels.filter((c) => c.type === 'text' || c.type === 'announcement');
+      const pick = texts.find((c) => c.unread) || texts.find((c) => c.id === s.systemChannelId) || texts[0];
+      if (pick && S.channel(S.activeChannel)?.serverId !== s.id) S.openChannel(pick.id);
+    } catch (e) {
+      B.toast(e.message);
+    }
+  },
+
+  serverMenu(x, y, s) {
+    const S = B.servers;
+    const p = s.permissions;
+    const mine = s.ownerId === B.store.me.id;
+    B.ui.menu(x, y, [
+      has(p, P.CREATE_INVITE) ? ['🔗', 'Invite people', () => S.inviteDialog(s)] : null,
+      ['👥', 'Members', () => S.membersDialog(s)],
+      has(p, P.MANAGE_CHANNELS) ? ['＋', 'New channel', () => S.channelDialog(s, null)] : null,
+      has(p, P.MANAGE_SERVER) || has(p, P.MANAGE_ROLES) ? ['⚙️', 'Server settings', () => S.settingsDialog(s)] : null,
+      ['✓', 'Mark as read', () => B.api.post(`/api/servers/${s.id}/read`).then((x) => { S.servers.set(x.id, x); S.changed(); }).catch((e) => B.toast(e.message))],
+      [s.me?.muted ? '🔔' : '🔕', s.me?.muted ? 'Unmute' : 'Mute', () => B.api.patch(`/api/servers/${s.id}/me`, { muted: !s.me?.muted }).then((x) => { S.servers.set(x.id, x); S.changed(); }).catch((e) => B.toast(e.message))],
+      !mine ? ['🚪', 'Leave server', () => B.ui.confirm(`Leave ${s.name}?`, "You'll need a new invite to get back in.", 'Leave', async () => {
+        try {
+          await B.api.post(`/api/servers/${s.id}/leave`);
+          S.servers.delete(s.id);
+          if (S.openServer === s.id) { S.openServer = null; S.openChannel(null); }
+          S.changed();
+        } catch (e) { B.toast(e.message); }
+      })] : null,
+    ]);
+  },
+
+  channelMenu(x, y, c) {
+    const S = B.servers;
+    B.ui.menu(x, y, [
+      ['✏️', 'Edit', () => S.editChannelDialog(c)],
+      ['🗑', 'Delete', () => B.ui.confirm(`Delete ${c.name}?`, c.type === 'category' ? 'The channels in it stay, they just lose their category.' : "All its messages go with it. This can't be undone.", 'Delete', async () => {
+        try {
+          await B.api.del(`/api/channels/${c.id}`);
+          if (S.activeChannel === c.id) S.openChannel(null);
+          const s = await B.api.get(`/api/servers/${c.serverId}`);
+          S.servers.set(s.id, s);
+          S.changed();
+        } catch (e) { B.toast(e.message); }
+      })],
+    ]);
+  },
+
+  // ───────────── the open channel ─────────────
+
+  openChannel(id) {
+    const S = B.servers;
+    S.activeChannel = id;
+    S.replyTo = null;
+    S.editing = null;
+    B.ui.closeMenu();
+    if (S.mode === 'servers') S.renderSide();
+    const main = B.ui.main;
+    if (!id) {
+      main.replaceChildren(B.h('div.empty', B.h('div',
+        B.h('img', { src: 'img/logo.png', alt: '' }),
+        B.h('h2.brico', { style: { color: 'var(--text)' } }, S.openServer ? 'Pick a channel' : 'Pick a server'),
+        B.h('div', S.openServer ? 'Choose one on the left' : 'Or start your own with ＋'))));
+      return;
+    }
+    const c = S.channel(id);
+    if (!c) return;
+    S.head = B.h('div.chat-head');
+    S.msgEl = B.h('div.messages.channel-msgs');
+    S.typingEl = B.h('div.typing-line');
+    S.composerEl = B.h('div.composer');
+    main.replaceChildren(S.head, S.msgEl, S.typingEl, S.composerEl);
+    S.renderHead();
+    S.renderComposer();
+    S.renderTyping();
+    let loading = false;
+    S.msgEl.addEventListener('scroll', async () => {
+      if (loading || S.msgEl.scrollTop > 60 || !S.hasMore.get(id)) return;
+      loading = true;
+      try { await S.loadMessages(id, true); } catch {}
+      loading = false;
+    });
+    if (S.messages.has(id)) S.renderMessages();
+    else S.msgEl.replaceChildren(B.h('div.system', 'Loading…'));
+    S.loadMessages(id).then(() => S.markRead(id, true)).catch((e) => B.toast(e.message));
+    if (!S.members.has(c.serverId)) S.loadMembers(c.serverId).then(() => S.renderMessages()).catch(() => {});
+  },
+
+  renderHead() {
+    const S = B.servers;
+    const c = S.channel(S.activeChannel);
+    if (!c || !S.head) return;
+    const thread = c.type === 'thread';
+    S.head.replaceChildren(
+      B.h('div.ch-big', thread ? '🧵' : c.type === 'announcement' ? '📣' : '#'),
+      B.h('div.who', B.h('div.title', c.name), B.h('div.sub', c.topic || (thread ? 'Thread' : S.serverOf(c)?.name || ''))),
+      thread ? B.h('button.icon-btn', { title: 'Back to channel', onclick: () => S.openChannel(c.parentId) }, '↩') : B.h('button.icon-btn', { title: 'Threads', onclick: () => S.threadsDialog(c) }, '🧵'),
+      B.h('button.icon-btn', { title: 'Pinned messages', onclick: () => S.pinsDialog(c) }, '📌'),
+      B.h('button.icon-btn', { title: 'Members', onclick: () => S.membersDialog(S.serverOf(c)) }, '👥'),
+    );
+  },
+
+  renderTyping() {
+    const S = B.servers;
+    if (!S.typingEl) return;
+    const c = S.channel(S.activeChannel);
+    const ids = [...(S.typing.get(S.activeChannel)?.keys() || [])].filter((u) => u !== B.store.me.id);
+    const names = ids.map((u) => S.shown(S.member(c?.serverId, u)));
+    S.typingEl.textContent = !names.length ? '' : names.length === 1 ? `${names[0]} is typing…` : names.length === 2 ? `${names[0]} and ${names[1]} are typing…` : 'Loads of people are typing…';
+  },
+
+  renderMessages(keepPosition = false) {
+    const S = B.servers;
+    const el = S.msgEl;
+    const c = S.channel(S.activeChannel);
+    if (!el || !c) return;
+    const s = S.serverOf(c);
+    const list = S.messages.get(c.id) || [];
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    const prevHeight = el.scrollHeight;
+    const byId = new Map(list.map((m) => [m.id, m]));
+    const out = [];
+    if (!S.hasMore.get(c.id) && list.length) out.push(B.h('div.system', c.type === 'thread' ? 'Start of the thread' : `This is the very start of #${c.name}.`));
+    if (!list.length) out.push(B.h('div.system', `This is the very start of ${c.type === 'thread' ? 'the thread' : '#' + c.name}. Say something cheeky.`));
+    let prev = null;
+    for (const m of list) {
+      if (!prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString()) out.push(B.h('div.day', B.dayLabel(m.createdAt)));
+      const grouped = prev && prev.kind === 'default' && m.kind === 'default' && prev.author?.id === m.author?.id && m.createdAt - prev.createdAt < 7 * 60_000 && !m.replyTo && new Date(prev.createdAt).toDateString() === new Date(m.createdAt).toDateString();
+      out.push(S.messageRow(s, c, m, grouped, byId));
+      prev = m;
+    }
+    el.replaceChildren(...out);
+    if (keepPosition) el.scrollTop = el.scrollHeight - prevHeight;
+    else if (atBottom || !el.dataset.seen) { el.scrollTop = el.scrollHeight; el.dataset.seen = '1'; }
+  },
+
+  rich(body, s) {
+    const S = B.servers;
+    const me = B.store.me.id;
+    const myRoles = s.me?.roleIds || [];
+    const out = [];
+    const re = /<@(\d+)>|<@&(\d+)>|<#(\d+)>|@everyone|@here|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])/g;
+    let last = 0;
+    for (const m of body.matchAll(re)) {
+      if (m.index > last) out.push(body.slice(last, m.index));
+      if (m[4]) out.push(B.h('a', { href: m[4], target: '_blank', rel: 'noreferrer' }, m[4]));
+      else {
+        let label;
+        let mine = false;
+        if (m[1]) { const id = Number(m[1]); label = '@' + S.shown(S.member(s.id, id)); mine = id === me; }
+        else if (m[2]) { const id = Number(m[2]); label = '@' + (s.roles.find((r) => r.id === id)?.name || 'role'); mine = myRoles.includes(id); }
+        else if (m[3]) { const ch = s.channels.find((x) => x.id === Number(m[3])); label = '#' + (ch?.name || 'channel'); }
+        else { label = m[0]; mine = true; }
+        out.push(B.h('span.ping' + (mine ? '.me' : ''), {
+          onclick: m[3] ? () => S.openChannel(Number(m[3])) : undefined,
+        }, label));
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < body.length) out.push(body.slice(last));
+    return out;
+  },
+
+  messageRow(s, c, m, grouped, byId) {
+    const S = B.servers;
+    if (m.kind !== 'default') {
+      const who = S.shown(m.author);
+      const line = m.kind === 'join' ? `👋 ${who} just landed. Say hi!` : m.kind === 'pin' ? `📌 ${who} pinned a message.` : m.kind === 'thread_created' ? `🧵 ${who} started a thread: ${m.meta?.name || ''}` : m.body;
+      return B.h('div.system', {
+        style: m.kind === 'thread_created' && m.meta?.threadId ? { cursor: 'pointer' } : undefined,
+        onclick: m.kind === 'thread_created' && m.meta?.threadId ? () => S.openThread(m.meta.threadId) : undefined,
+      }, line);
+    }
+    const me = B.store.me.id;
+    const pingsMe = m.mentionsEveryone || m.body.includes(`<@${me}>`);
+    const colour = m.author ? S.nameColour(s.id, m.author.id) : null;
+    const quoted = m.replyTo ? byId.get(m.replyTo) : null;
+    const row = B.h('div.srv-msg' + (grouped ? '.grouped' : '') + (pingsMe && m.author?.id !== me ? '.pinged' : '') + (m.pending ? '.pending' : '') + (m.failed ? '.failed' : ''), {
+      oncontextmenu: (e) => { e.preventDefault(); S.messageMenu(e.clientX, e.clientY, s, c, m); },
+    },
+    B.h('div.gutter', grouped ? B.h('span.hover-time', B.clock(m.createdAt)) : B.avatar(m.author?.displayName || '?', m.author?.avatar, 38)),
+    B.h('div.body',
+      m.replyTo ? B.h('div.reply-line', '↪ ', quoted ? B.h('b', S.shown(quoted.author)) : null, quoted ? ' ' + S.plain(quoted.body, s.id).slice(0, 120) : 'an older message') : null,
+      grouped ? null : B.h('div.who',
+        B.h('span.author', { style: colour ? { color: colour } : undefined }, S.shown(m.author) || 'Deleted account'),
+        m.author?.id === s.ownerId ? B.h('span', { title: 'Owner' }, ' 👑') : null,
+        B.h('span.time', B.clock(m.createdAt))),
+      m.body ? B.h('div.text', S.rich(m.body, s), m.editedAt ? B.h('span.edited', ' (edited)') : null) : null,
+      (m.attachments || []).map((a) => (a.mime.startsWith('image/')
+        ? B.h('img.media-img', { src: B.api.mediaUrl(a.id), alt: a.filename, onclick: () => B.ui.lightbox(B.api.mediaUrl(a.id)) })
+        : B.h('a.file', { href: B.api.mediaUrl(a.id), target: '_blank' }, B.h('span.ico', '📎'), a.filename || 'file'))),
+      m.reactions?.length ? B.h('div.srv-reactions', m.reactions.map((r) => B.h('button.reaction' + (r.userIds.includes(me) ? '.me' : ''), {
+        onclick: () => S.react(m, r.emoji).catch((e) => B.toast(e.message)),
+      }, `${r.emoji} ${r.userIds.length}`))) : null,
+      m.failed ? B.h('div.fail-line', "Didn't send. ",
+        B.h('a', { href: '#', onclick: (e) => { e.preventDefault(); m.failed = false; m.pending = true; S.renderMessages(); S.deliver(m); } }, 'Try again'), ' · ',
+        B.h('a', { href: '#', onclick: (e) => { e.preventDefault(); S.messages.set(c.id, (S.messages.get(c.id) || []).filter((x) => x !== m)); S.renderMessages(); } }, 'Delete')) : null),
+    m.pending || m.failed ? null : B.h('div.hover-bar.srv-bar',
+      B.h('button', { title: 'React', onclick: (e) => B.ui.emojiPopup(e.clientX - 380, e.clientY, (em) => S.react(m, em).catch((err) => B.toast(err.message))) }, '😀'),
+      has(c.permissions, P.SEND_MESSAGES) ? B.h('button', { title: 'Reply', onclick: () => S.reply(m) }, '↩') : null,
+      B.h('button', { title: 'More', onclick: (e) => S.messageMenu(e.clientX - 200, e.clientY, s, c, m) }, '⋯')));
+    return row;
+  },
+
+  messageMenu(x, y, s, c, m) {
+    const S = B.servers;
+    if (m.pending || m.failed) return;
+    const me = B.store.me.id;
+    const mine = m.author?.id === me;
+    const p = c.permissions;
+    const recent = JSON.parse(localStorage.getItem('recentReactions') || '[]');
+    const quick = [...new Set([...recent, '👍', '😂', '❤️', '🔥', '😮', '😢'])].slice(0, 6);
+    const header = B.h('div.quick', quick.map((e) => B.h('button', { title: e, onclick: () => { B.ui.closeMenu(); S.react(m, e).catch((err) => B.toast(err.message)); } }, e)),
+      B.h('button', { title: 'More emojis', onclick: () => { B.ui.closeMenu(); B.ui.emojiPopup(x, y, (e) => S.react(m, e).catch((err) => B.toast(err.message))); } }, '➕'));
+    B.ui.menu(x, y, [
+      has(p, P.SEND_MESSAGES) ? ['↩', 'Reply', () => S.reply(m)] : null,
+      m.body ? ['📋', 'Copy text', () => navigator.clipboard.writeText(S.plain(m.body, s.id))] : null,
+      c.type !== 'thread' && has(p, P.CREATE_THREADS) ? ['🧵', 'Start a thread', async () => {
+        try {
+          const t = await B.api.post(`/api/channels/${c.id}/threads`, { messageId: m.id, name: S.plain(m.body, s.id).slice(0, 40) });
+          S.threads.set(t.id, t);
+          S.openChannel(t.id);
+        } catch (e) { B.toast(e.message); }
+      }] : null,
+      mine ? ['✏️', 'Edit', () => S.edit(m)] : null,
+      has(p, P.MANAGE_MESSAGES) ? ['📌', m.pinned ? 'Unpin' : 'Pin', () => (m.pinned ? B.api.del(`/api/channel-messages/${m.id}/pin`) : B.api.request('PUT', `/api/channel-messages/${m.id}/pin`, {})).catch((e) => B.toast(e.message))] : null,
+      mine || has(p, P.MANAGE_MESSAGES) ? ['🗑', 'Delete', () => B.ui.confirm('Delete this message?', "It goes for everyone. This can't be undone.", 'Delete', async () => {
+        try {
+          await B.api.del(`/api/channel-messages/${m.id}`);
+          S.messages.set(c.id, (S.messages.get(c.id) || []).filter((x) => x.id !== m.id));
+          S.renderMessages();
+        } catch (e) { B.toast(e.message); }
+      })] : null,
+    ], { header });
+  },
+
+  async openThread(id) {
+    const S = B.servers;
+    if (!S.threads.has(id)) {
+      const c = S.channel(S.activeChannel);
+      if (c) await B.api.get(`/api/channels/${c.id}/threads`).then((l) => l.forEach((t) => S.threads.set(t.id, t))).catch(() => {});
+      if (!S.threads.has(id) && c) await B.api.get(`/api/channels/${c.id}/threads?archived=true`).then((l) => l.forEach((t) => S.threads.set(t.id, t))).catch(() => {});
+    }
+    if (S.threads.has(id)) S.openChannel(id);
+    else B.toast("That thread's gone");
+  },
+
+  // ───────────── composer ─────────────
+
+  renderComposer() {
+    const S = B.servers;
+    const el = S.composerEl;
+    const c = S.channel(S.activeChannel);
+    if (!el || !c) return;
+    const s = S.serverOf(c);
+    if (!has(c.permissions, P.SEND_MESSAGES)) {
+      const timedOut = (s?.me?.timeoutUntil || 0) > Date.now();
+      el.replaceChildren(B.h('div.banner.chunky', B.h('span', '🔒'), B.h('div.what',
+        timedOut ? "You're in timeout. You can read but not post for now." : c.type === 'thread' && c.locked ? 'This thread is locked.' : "You can't send messages in this channel.")));
+      return;
+    }
+    const box = B.h('textarea', { rows: 1, placeholder: c.type === 'thread' ? 'Reply in thread…' : `Message #${c.name}` });
+    const suggest = B.h('div.suggest');
+    const banner = S.editing
+      ? B.h('div.banner.chunky', B.h('span', '✏️'), B.h('div.what', B.h('b', 'Editing message')), B.h('button.icon-btn.flat', { onclick: () => { S.editing = null; S.renderComposer(); } }, '✕'))
+      : S.replyTo
+        ? B.h('div.banner.chunky', B.h('span', '↩'), B.h('div.what', B.h('b', `Replying to ${S.shown(S.replyTo.author)}`), B.h('span', S.plain(S.replyTo.body, c.serverId))), B.h('button.icon-btn.flat', { onclick: () => { S.replyTo = null; S.renderComposer(); } }, '✕'))
+        : null;
+    if (S.editing) box.value = S.plain(S.editing.body, c.serverId);
+    const send = async () => {
+      const text = box.value;
+      if (!text.trim()) return;
+      box.value = '';
+      suggest.replaceChildren();
+      autosize();
+      if (S.editing) {
+        const m = S.editing;
+        S.editing = null;
+        S.renderComposer();
+        try {
+          const u = await B.api.patch(`/api/channel-messages/${m.id}`, { body: S.withMentions(c.serverId, text.trim()) });
+          S.put(c.id, [u]);
+          S.renderMessages();
+        } catch (e) { B.toast(e.message); }
+        return;
+      }
+      const reply = S.replyTo?.id;
+      if (S.replyTo) { S.replyTo = null; S.renderComposer(); }
+      S.send(c.id, text, reply);
+      setTimeout(() => B.$('.composer textarea')?.focus(), 0);
+    };
+    const autosize = () => { box.style.height = 'auto'; box.style.height = Math.min(180, box.scrollHeight) + 'px'; };
+    const updateSuggest = () => {
+      const upto = box.value.slice(0, box.selectionEnd);
+      const q = /(^|\s)@([A-Za-z0-9_.]{0,24})$/.exec(upto)?.[2];
+      const people = q === undefined ? [] : (S.members.get(c.serverId) || [])
+        .filter((m) => m.user.id !== B.store.me.id && (m.user.username.toLowerCase().startsWith(q.toLowerCase()) || S.shown(m).toLowerCase().startsWith(q.toLowerCase()))).slice(0, 6);
+      suggest.replaceChildren(...people.map((m) => B.h('button.chip', {
+        onclick: () => {
+          const start = box.selectionEnd - q.length;
+          box.value = box.value.slice(0, start) + m.user.username + ' ' + box.value.slice(box.selectionEnd);
+          box.focus();
+          suggest.replaceChildren();
+        },
+      }, S.shown(m), B.h('span', { style: { color: 'var(--muted)' } }, ' @' + m.user.username))));
+    };
+    box.addEventListener('input', () => {
+      autosize();
+      updateSuggest();
+      if (box.value && !S.editing && Date.now() - S.lastTyping > 5000) {
+        S.lastTyping = Date.now();
+        B.realtime.send({ type: 'channel.typing', channelId: c.id });
+      }
+    });
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+      if (e.key === 'Escape' && (S.editing || S.replyTo)) { S.editing = null; S.replyTo = null; S.renderComposer(); }
+      if (e.key === 'ArrowUp' && !box.value) {
+        const last = [...(S.messages.get(c.id) || [])].reverse().find((m) => m.author?.id === B.store.me.id && !m.pending && !m.failed);
+        if (last) { e.preventDefault(); S.edit(last); }
+      }
+    });
+    fill(el, banner, suggest, B.h('div.row-in', box, B.h('button.btn.send', { onclick: send }, S.editing ? 'Save' : 'Send')));
+    setTimeout(() => { box.focus(); autosize(); }, 0);
+  },
+
+  reply(m) {
+    B.servers.replyTo = m;
+    B.servers.editing = null;
+    B.servers.renderComposer();
+  },
+
+  edit(m) {
+    B.servers.editing = m;
+    B.servers.replyTo = null;
+    B.servers.renderComposer();
+  },
+
+  // ───────────── dialogs ─────────────
+
+  createDialog() {
+    const S = B.servers;
+    const name = B.h('input.field', { placeholder: 'The Lads', maxLength: 100 });
+    B.ui.modal('Start a server', B.h('div', B.h('label', 'Server name'), name,
+      B.h('p', { style: { color: 'var(--muted)', fontSize: '13px' } }, "You'll get #general and a voice channel to start with.")), [
+      ['Cancel', 'white', null],
+      ['Create', '', async () => {
+        if (!name.value.trim()) return false;
+        try {
+          const s = await B.api.post('/api/servers', { name: name.value.trim() });
+          S.servers.set(s.id, s);
+          S.open(s.id);
+        } catch (e) { B.toast(e.message); return false; }
+      }],
+    ]);
+    setTimeout(() => name.focus(), 0);
+  },
+
+  joinDialog() {
+    const S = B.servers;
+    const code = B.h('input.field', { placeholder: 'Invite link or code' });
+    const preview = B.h('div', { style: { minHeight: '22px', marginTop: '8px', color: 'var(--muted)' } });
+    const clean = () => code.value.trim().replace(/\/+$/, '').split('/').pop().split('=').pop();
+    let t;
+    code.oninput = () => {
+      clearTimeout(t);
+      t = setTimeout(async () => {
+        if (!clean()) return (preview.textContent = '');
+        try {
+          const p = await B.api.get(`/api/invites/${encodeURIComponent(clean())}`);
+          preview.textContent = `${p.server.name} · ${p.memberCount} members, ${p.onlineCount} online`;
+        } catch (e) { preview.textContent = e.message; }
+      }, 350);
+    };
+    B.ui.modal('Join a server', B.h('div', B.h('label', 'Paste the code someone sent you'), code, preview), [
+      ['Cancel', 'white', null],
+      ['Join', '', async () => {
+        if (!clean()) return false;
+        try {
+          const s = await B.api.post(`/api/invites/${encodeURIComponent(clean())}`);
+          S.servers.set(s.id, s);
+          S.open(s.id);
+        } catch (e) { B.toast(e.message); return false; }
+      }],
+    ]);
+    setTimeout(() => code.focus(), 0);
+  },
+
+  async inviteDialog(s) {
+    const codeEl = B.h('div.invite-code.chunky', '…');
+    const forever = B.h('input', { type: 'checkbox' });
+    let code = null;
+    const make = async () => {
+      codeEl.textContent = '…';
+      try {
+        code = (await B.api.post(`/api/servers/${s.id}/invites`, { expiresInHours: forever.checked ? 0 : 168 })).code;
+        codeEl.textContent = code;
+      } catch (e) { B.toast(e.message); }
+    };
+    forever.onchange = make;
+    B.ui.modal(`Invite people to ${s.name}`, B.h('div',
+      B.h('p', { style: { color: 'var(--muted)' } }, 'Send them this code. They open Servers, then Join one.'),
+      codeEl,
+      B.h('label.pick-row', forever, 'Never expires (otherwise it works for 7 days)')), [
+      ['Copy', 'yellow', () => { if (code) { navigator.clipboard.writeText(code); B.toast('Copied'); } return false; }],
+      ['Done', '', null],
+    ]);
+    make();
+  },
+
+  channelDialog(s, parentId) {
+    const S = B.servers;
+    let type = 'text';
+    const name = B.h('input.field', { placeholder: 'memes', maxLength: 100 });
+    const priv = B.h('input', { type: 'checkbox' });
+    const types = B.h('div.filters', { style: { padding: 0 } });
+    const drawTypes = () => types.replaceChildren(...[['text', '# Text'], ['voice', '🔊 Voice'], ['announcement', '📣 News'], ...(parentId ? [] : [['category', '📁 Category']])]
+      .map(([k, label]) => B.h('button.chip' + (type === k ? '.on' : ''), { onclick: () => { type = k; drawTypes(); } }, label)));
+    drawTypes();
+    const parent = s.channels.find((c) => c.id === parentId);
+    B.ui.modal(parent ? `New channel in ${parent.name}` : 'New channel', B.h('div', types, B.h('label', 'Name'), name,
+      B.h('label.pick-row', priv, 'Private (only you to start with; add roles in Server settings)')), [
+      ['Cancel', 'white', null],
+      ['Create', '', async () => {
+        if (!name.value.trim()) return false;
+        try {
+          await B.api.post(`/api/servers/${s.id}/channels`, { name: name.value.trim(), type, parentId: parentId || undefined, private: priv.checked && type !== 'category' });
+          const fresh = await B.api.get(`/api/servers/${s.id}`);
+          S.servers.set(fresh.id, fresh);
+          S.changed();
+        } catch (e) { B.toast(e.message); return false; }
+      }],
+    ]);
+    setTimeout(() => name.focus(), 0);
+  },
+
+  editChannelDialog(c) {
+    const S = B.servers;
+    const name = B.h('input.field', { value: c.name, maxLength: 100 });
+    const topic = B.h('textarea.field', { rows: 2, maxLength: 1024 }, c.topic || '');
+    const slow = B.h('select.field', [[0, 'Off'], [5, '5 seconds'], [30, '30 seconds'], [60, '1 minute'], [300, '5 minutes']].map(([v, l]) => B.h('option', { value: v, selected: c.slowmode === v }, l)));
+    const textLike = c.type === 'text' || c.type === 'announcement';
+    B.ui.modal(c.type === 'category' ? 'Edit category' : 'Edit channel', B.h('div', B.h('label', 'Name'), name,
+      textLike ? [B.h('label', 'Topic'), topic, B.h('label', 'Slowmode'), slow] : null), [
+      ['Cancel', 'white', null],
+      ['Save', '', async () => {
+        try {
+          await B.api.patch(`/api/channels/${c.id}`, { name: name.value, topic: topic.value, slowmode: Number(slow.value) });
+          const fresh = await B.api.get(`/api/servers/${c.serverId}`);
+          S.servers.set(fresh.id, fresh);
+          S.changed();
+          if (S.activeChannel === c.id) S.renderHead();
+        } catch (e) { B.toast(e.message); return false; }
+      }],
+    ]);
+  },
+
+  async threadsDialog(c) {
+    const S = B.servers;
+    const list = B.h('div', B.h('div.system', 'Loading…'));
+    const name = B.h('input.field', { placeholder: 'New thread name' });
+    B.ui.modal(`Threads in #${c.name}`, B.h('div', list, has(c.permissions, P.CREATE_THREADS) ? [B.h('label', 'Start a new one'), name] : null), [
+      ['Close', 'white', null],
+      has(c.permissions, P.CREATE_THREADS) ? ['Start thread', '', async () => {
+        if (!name.value.trim()) return false;
+        try {
+          const t = await B.api.post(`/api/channels/${c.id}/threads`, { name: name.value.trim() });
+          S.threads.set(t.id, t);
+          S.openChannel(t.id);
+        } catch (e) { B.toast(e.message); return false; }
+      }] : null,
+    ].filter(Boolean));
+    try {
+      const threads = await B.api.get(`/api/channels/${c.id}/threads`);
+      threads.forEach((t) => S.threads.set(t.id, t));
+      list.replaceChildren(...(threads.length ? threads.map((t) => B.h('div.pick-row', {
+        onclick: () => { B.$('.modal-bg')?.remove(); S.openChannel(t.id); },
+      }, '🧵', B.h('b', { style: { flex: 1 } }, t.name), t.locked ? '🔒' : '')) : [B.h('div.system', 'No threads yet. Right-click a message to start one.')]));
+    } catch (e) { list.replaceChildren(B.h('div.system', e.message)); }
+  },
+
+  async pinsDialog(c) {
+    const S = B.servers;
+    const list = B.h('div', B.h('div.system', 'Loading…'));
+    B.ui.modal('Pinned', list, [['Close', '', null]]);
+    try {
+      const pins = await B.api.get(`/api/channels/${c.id}/pins`);
+      list.replaceChildren(...(pins.length ? pins.map((p) => B.h('div.pin-card.chunky',
+        B.h('b', S.shown(p.author)), B.h('div', S.plain(p.body, c.serverId)), B.h('div.time', B.shortTime(p.createdAt))))
+        : [B.h('div.system', 'Nothing pinned yet. Mods can pin from a message\'s menu.')]));
+    } catch (e) { list.replaceChildren(B.h('div.system', e.message)); }
+  },
+
+  async membersDialog(s) {
+    const S = B.servers;
+    if (!s) return;
+    const list = B.h('div', B.h('div.system', 'Loading…'));
+    B.ui.modal(`${s.name} · members`, list, [['Close', '', null]]);
+    try {
+      await S.loadMembers(s.id);
+      const members = S.members.get(s.id) || [];
+      const byName = (a, b) => S.shown(a).localeCompare(S.shown(b));
+      const placed = new Set();
+      const sections = [];
+      for (const r of s.roles.filter((x) => x.hoist && !x.isDefault).sort((a, b) => b.position - a.position)) {
+        const inIt = members.filter((m) => !placed.has(m.user.id) && m.roleIds.includes(r.id)).sort(byName);
+        if (inIt.length) { sections.push([r.name, inIt]); inIt.forEach((m) => placed.add(m.user.id)); }
+      }
+      const rest = members.filter((m) => !placed.has(m.user.id));
+      const on = rest.filter((m) => m.online).sort(byName);
+      const off = rest.filter((m) => !m.online).sort(byName);
+      if (on.length) sections.push(['Online', on]);
+      if (off.length) sections.push(['Offline', off]);
+      list.replaceChildren(...sections.flatMap(([title, people]) => [
+        B.h('div.cat', B.h('span.cat-name', `${title.toUpperCase()} — ${people.length}`)),
+        ...people.map((m) => {
+          const av = B.avatar(m.user.displayName, m.user.avatar, 38);
+          if (m.online) av.append(B.h('div.dot'));
+          const colour = S.nameColour(s.id, m.user.id);
+          return B.h('div.pick-row', { onclick: () => S.memberDialog(s, m) }, av,
+            B.h('div', { style: { flex: 1 } },
+              B.h('b', { style: colour ? { color: colour } : undefined }, S.shown(m)), m.user.id === s.ownerId ? ' 👑' : '', m.timeoutUntil ? ' ⏳' : '',
+              B.h('div', { style: { color: 'var(--muted)', fontSize: '12.5px' } }, '@' + m.user.username)));
+        }),
+      ]));
+    } catch (e) { list.replaceChildren(B.h('div.system', e.message)); }
+  },
+
+  memberDialog(s, m) {
+    const S = B.servers;
+    const me = B.store.me.id;
+    const self = m.user.id === me;
+    const p = s.permissions;
+    const myTop = S.topPosition(s, me, s.me?.roleIds || []);
+    const above = !self && myTop > S.topPosition(s, m.user.id, m.roleIds);
+    const canNick = self ? has(p, P.CHANGE_NICKNAME) || has(p, P.MANAGE_NICKNAMES) : has(p, P.MANAGE_NICKNAMES) && above;
+    const nick = B.h('input.field', { value: m.nickname || '', maxLength: 32, placeholder: m.user.displayName });
+    const roleBoxes = s.roles.filter((r) => !r.isDefault).sort((a, b) => b.position - a.position).map((r) => {
+      const box = B.h('input', { type: 'checkbox', checked: m.roleIds.includes(r.id), disabled: !(r.position < myTop) });
+      box.dataset.role = r.id;
+      return B.h('label.pick-row', box, B.h('span.role-dot', { style: { background: r.colour != null ? hex(r.colour) : 'var(--muted)' } }), r.name);
+    });
+    const canRoles = has(p, P.MANAGE_ROLES) && (above || s.ownerId === me);
+    const update = async (body) => {
+      try {
+        const u = await B.api.patch(`/api/servers/${s.id}/members/${m.user.id}`, body);
+        const list = S.members.get(s.id) || [];
+        S.members.set(s.id, [...list.filter((x) => x.user.id !== u.user.id), u]);
+        B.toast('Done');
+      } catch (e) { B.toast(e.message); return false; }
+    };
+    const timeoutBtns = has(p, P.TIMEOUT_MEMBERS) && above ? B.h('div.filters', { style: { padding: 0, flexWrap: 'wrap' } },
+      m.timeoutUntil ? B.h('button.chip', { onclick: () => update({ timeoutUntil: null }) }, 'End timeout') : null,
+      [[10, '10 mins'], [60, '1 hour'], [1440, '1 day'], [10080, '1 week']].map(([mins, l]) => B.h('button.chip', { onclick: () => update({ timeoutUntil: Date.now() + mins * 60_000 }) }, l))) : null;
+    const modBtns = B.h('div', { style: { display: 'flex', gap: '8px', marginTop: '12px' } },
+      has(p, P.KICK_MEMBERS) && above ? B.h('button.btn.white', { onclick: () => B.ui.confirm(`Kick ${S.shown(m)}?`, 'They can come back if someone invites them again.', 'Kick', async () => {
+        try { await B.api.del(`/api/servers/${s.id}/members/${m.user.id}`); B.$('.modal-bg')?.remove(); } catch (e) { B.toast(e.message); }
+      }) }, 'Kick') : null,
+      has(p, P.BAN_MEMBERS) && above ? B.h('button.btn.pink', { onclick: () => S.banDialog(s, m) }, 'Ban') : null);
+    B.ui.modal(S.shown(m), B.h('div',
+      B.h('div.pick-row', B.avatar(m.user.displayName, m.user.avatar, 48), B.h('div', B.h('b', m.user.displayName), B.h('div', { style: { color: 'var(--muted)' } }, '@' + m.user.username + (m.user.about ? ' · ' + m.user.about : '')))),
+      canNick ? [B.h('label', 'Nickname in this server'), nick] : null,
+      canRoles ? [B.h('label', 'Roles'), roleBoxes.length ? roleBoxes : B.h('div.system', 'No roles yet. Make some in Server settings.')] : null,
+      timeoutBtns ? [B.h('label', 'Timeout'), timeoutBtns] : null,
+      modBtns), [
+      ['Close', 'white', null],
+      canNick || canRoles ? ['Save', '', async () => {
+        const body = {};
+        if (canNick && nick.value !== (m.nickname || '')) body.nickname = nick.value.trim() || null;
+        if (canRoles) body.roleIds = roleBoxes.map((l) => l.querySelector('input')).filter((b) => b.checked).map((b) => Number(b.dataset.role));
+        return update(body);
+      }] : null,
+    ].filter(Boolean));
+  },
+
+  banDialog(s, m) {
+    const reason = B.h('input.field', { placeholder: 'Reason (optional)', maxLength: 300 });
+    const wipe = B.h('select.field', [[0, "Don't delete anything"], [24, 'Delete their last day of messages'], [168, 'Delete their last 7 days of messages']].map(([v, l]) => B.h('option', { value: v }, l)));
+    B.ui.modal(`Ban ${B.servers.shown(m)}?`, B.h('div', B.h('p', "They're removed and can't rejoin, even with an invite."), reason, B.h('label', 'Their messages'), wipe), [
+      ['Cancel', 'white', null],
+      ['Ban', 'pink', async () => {
+        try {
+          await B.api.post(`/api/servers/${s.id}/bans/${m.user.id}`, { reason: reason.value, deleteMessageHours: Number(wipe.value) });
+          B.$$('.modal-bg').forEach((x) => x.remove());
+        } catch (e) { B.toast(e.message); return false; }
+      }],
+    ]);
+  },
+
+  settingsDialog(s) {
+    const S = B.servers;
+    const p = s.permissions;
+    const name = B.h('input.field', { value: s.name, maxLength: 100 });
+    const desc = B.h('textarea.field', { rows: 3, maxLength: 1000 }, s.description || '');
+    const roles = s.roles.slice().sort((a, b) => (b.isDefault ? -1 : b.position) - (a.isDefault ? -1 : a.position));
+    const myTop = S.topPosition(s, B.store.me.id, s.me?.roleIds || []);
+    const roleList = has(p, P.MANAGE_ROLES) ? [
+      B.h('label', 'Roles (higher ones outrank lower ones)'),
+      ...roles.map((r) => {
+        const editable = r.isDefault || r.position < myTop;
+        return B.h('div.pick-row', { style: { opacity: editable ? 1 : 0.5 }, onclick: editable ? () => S.roleDialog(s, r) : undefined },
+          B.h('span.role-dot', { style: { background: r.colour != null ? hex(r.colour) : 'var(--muted)' } }), B.h('b', { style: { flex: 1 } }, r.name), editable ? '›' : '');
+      }),
+      B.h('button.btn.white', { style: { marginTop: '6px' }, onclick: async () => {
+        try {
+          const r = await B.api.post(`/api/servers/${s.id}/roles`, { name: 'new role' });
+          const fresh = await B.api.get(`/api/servers/${s.id}`);
+          S.servers.set(fresh.id, fresh);
+          B.$$('.modal-bg').forEach((x) => x.remove());
+          S.roleDialog(fresh, r);
+        } catch (e) { B.toast(e.message); }
+      } }, '＋ New role'),
+    ] : null;
+    const owner = s.ownerId === B.store.me.id;
+    B.ui.modal('Server settings', B.h('div',
+      has(p, P.MANAGE_SERVER) ? [B.h('label', 'Server name'), name, B.h('label', "What's it about?"), desc] : null,
+      roleList,
+      owner ? B.h('button.btn.pink', { style: { marginTop: '16px' }, onclick: () => B.ui.confirm(`Delete ${s.name}?`, "Every channel and message goes, for everyone. This can't be undone.", 'Delete', async () => {
+        try {
+          await B.api.del(`/api/servers/${s.id}`);
+          S.servers.delete(s.id);
+          S.openServer = null;
+          S.openChannel(null);
+          B.$$('.modal-bg').forEach((x) => x.remove());
+          S.changed();
+        } catch (e) { B.toast(e.message); }
+      }) }, 'Delete server') : null), [
+      ['Close', 'white', null],
+      has(p, P.MANAGE_SERVER) ? ['Save', '', async () => {
+        try {
+          const fresh = await B.api.patch(`/api/servers/${s.id}`, { name: name.value, description: desc.value });
+          S.servers.set(fresh.id, fresh);
+          S.changed();
+        } catch (e) { B.toast(e.message); return false; }
+      }] : null,
+    ].filter(Boolean));
+  },
+
+  roleDialog(s, r) {
+    const S = B.servers;
+    const mine = s.permissions;
+    let colour = r.colour;
+    const name = B.h('input.field', { value: r.name, maxLength: 100, disabled: r.isDefault });
+    const swatches = B.h('div.swatches');
+    const drawSwatches = () => swatches.replaceChildren(
+      B.h('button.swatch' + (colour == null ? '.on' : ''), { title: 'No colour', onclick: () => { colour = null; drawSwatches(); } }, '–'),
+      ...PALETTE.map((c) => B.h('button.swatch' + (colour === c ? '.on' : ''), { style: { background: hex(c) }, onclick: () => { colour = c; drawSwatches(); } })));
+    drawSwatches();
+    const hoist = B.h('input', { type: 'checkbox', checked: r.hoist });
+    const mention = B.h('input', { type: 'checkbox', checked: r.mentionable });
+    const boxes = [];
+    const groups = PERM_GROUPS.map(([title, bits]) => [B.h('label', title), ...bits.map(([bit, label]) => {
+      // You can't hand out what you don't have, but you can always take it away.
+      const box = B.h('input', { type: 'checkbox', checked: has(r.permissions, bit), disabled: !has(mine, bit) && !has(r.permissions, bit) });
+      boxes.push([bit, box]);
+      return B.h('label.pick-row', box, label);
+    })]);
+    B.ui.modal(r.isDefault ? '@everyone' : `Edit ${r.name}`, B.h('div',
+      r.isDefault ? B.h('p', { style: { color: 'var(--muted)' } }, 'What everyone in the server can do, before any other roles.') : [
+        B.h('label', 'Role name'), name, B.h('label', 'Colour'), swatches,
+        B.h('label.pick-row', hoist, 'Show separately in the member list'),
+        B.h('label.pick-row', mention, 'Anyone can @mention this role')],
+      groups,
+      r.isDefault ? null : B.h('button.btn.pink', { style: { marginTop: '14px' }, onclick: () => B.ui.confirm(`Delete ${r.name}?`, 'Everyone with it loses it.', 'Delete', async () => {
+        try {
+          await B.api.del(`/api/roles/${r.id}`);
+          B.$$('.modal-bg').forEach((x) => x.remove());
+          const fresh = await B.api.get(`/api/servers/${s.id}`);
+          S.servers.set(fresh.id, fresh);
+          S.changed();
+        } catch (e) { B.toast(e.message); }
+      }) }, 'Delete role')), [
+      ['Cancel', 'white', null],
+      ['Save', '', async () => {
+        const permissions = boxes.reduce((n, [bit, box]) => (box.checked ? n | bit : n), 0);
+        try {
+          await B.api.patch(`/api/roles/${r.id}`, {
+            ...(r.isDefault ? {} : { name: name.value, colour, hoist: hoist.checked, mentionable: mention.checked }),
+            permissions,
+          });
+          const fresh = await B.api.get(`/api/servers/${s.id}`);
+          S.servers.set(fresh.id, fresh);
+          S.changed();
+        } catch (e) { B.toast(e.message); return false; }
+      }],
+    ]);
+  },
+};

@@ -17,15 +17,19 @@ B.ui = {
       B.h('div.side-head',
         B.ui.meBtn,
         B.h('h1.brico', 'Bants'),
-        B.h('button.icon-btn', { title: 'New chat', onclick: () => B.ui.newChat() }, '✏️'),
+        B.h('button.icon-btn', { title: 'New chat', onclick: () => { if (B.servers.mode === 'servers') B.servers.setMode('chats'); B.ui.newChat(); } }, '✏️'),
       ),
-      search, B.ui.filters, B.ui.list);
+      B.ui.switchEl = B.h('div.home-switch.chunky'),
+      B.ui.chatSide = B.h('div.side-part', search, B.ui.filters, B.ui.list),
+      B.ui.serverSide = B.h('div.side-part.server-side.hidden'));
     app.replaceChildren(B.h('div', { style: { display: 'flex', flexDirection: 'column', height: '100%' } },
       B.ui.updateBar, B.ui.offlineBar,
       B.h('div.shell', { style: { flex: 1, minHeight: 0 } }, sidebar, B.ui.main)));
     B.ui.renderMe();
     B.ui.renderList();
     B.ui.openChat(null);
+    B.servers.init();
+    B.ui.applyMode();
 
     B.store.on((what, id) => {
       if (what === 'conversations' || what === 'typing' || what === 'presence') B.ui.renderList();
@@ -43,6 +47,35 @@ B.ui = {
     });
     // Coming back to the window marks the open chat as read.
     window.addEventListener('focus', () => B.store.activeId && B.store.markRead(B.store.activeId));
+  },
+
+  /** The Chats / Servers switch. Hidden until the server supports servers. */
+  renderSwitch() {
+    const S = B.servers;
+    B.ui.switchEl.classList.toggle('hidden', !S.available);
+    if (!S.available) return;
+    const chatUnread = B.store.totalUnread();
+    const pings = S.totalPings();
+    const half = (mode, label, count, dot) => B.h('button' + (S.mode === mode ? '.on' : ''), { onclick: () => S.setMode(mode) },
+      label, count ? B.h('span.badge', count > 99 ? '99+' : count) : dot && S.mode !== mode ? B.h('span.unread-dot') : null);
+    B.ui.switchEl.replaceChildren(half('chats', '💬 Chats', chatUnread, false), half('servers', '👥 Servers', pings, S.anyUnread()));
+  },
+
+  applyMode() {
+    const S = B.servers;
+    const servers = S.available && S.mode === 'servers';
+    B.ui.chatSide.classList.toggle('hidden', servers);
+    B.ui.serverSide.classList.toggle('hidden', !servers);
+    B.ui.renderSwitch();
+    if (servers) {
+      B.store.activeId = null;
+      B.ui.renderList();
+      S.renderSide();
+      S.openChannel(S.activeChannel);
+    } else {
+      S.activeChannel = null;
+      B.ui.openChat(B.store.activeId);
+    }
   },
 
   renderMe() {
@@ -70,7 +103,8 @@ B.ui = {
     else if (archivedCount) extra.push(B.h('div.archived-link', { onclick: () => { B.ui.showArchived = true; B.ui.renderList(); } }, `🗄 Archived (${archivedCount})`));
     if (!rows.length) rows.push(B.h('div.system', B.ui.query ? 'No chats match' : 'No chats yet. Start one with ✏️'));
     B.ui.list.replaceChildren(...extra, ...rows);
-    window.desktop?.setUnread(s.totalUnread());
+    window.desktop?.setUnread(s.totalUnread() + (B.servers?.totalPings?.() || 0));
+    B.ui.renderSwitch?.();
   },
 
   chatRow(c) {
