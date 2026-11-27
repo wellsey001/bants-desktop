@@ -288,9 +288,9 @@ B.ui = {
     const s = B.store;
     const mine = m.senderId === s.me.id;
     const recent = JSON.parse(localStorage.getItem('recentReactions') || '[]');
-    const quick = [...new Set([...recent, '👍', '❤️', '😂', '😮', '😢', '🔥'])].slice(0, 6);
-    const header = B.h('div.quick', quick.map((e) => B.h('button', { title: e, onclick: () => { B.ui.closeMenu(); s.react(m, e).catch((err) => B.toast(err.message)); } }, e)),
-      B.h('button', { title: 'More emojis', onclick: () => { B.ui.closeMenu(); B.ui.emojiPopup(x, y, (e) => s.react(m, e).catch((err) => B.toast(err.message))); } }, '➕'));
+    const quick = [...new Set([...recent.filter((e) => !B.cemoji.parse(e) || B.cemoji.byId.has(B.cemoji.parse(e).id)), '👍', '❤️', '😂', '😮', '😢', '🔥'])].slice(0, 6);
+    const header = B.h('div.quick', quick.map((e) => B.h('button', { title: B.cemoji.plain(e), onclick: () => { B.ui.closeMenu(); s.react(m, e).catch((err) => B.toast(err.message)); } }, B.cemoji.label(e, 22))),
+      B.h('button', { title: 'More emojis', onclick: () => { B.ui.closeMenu(); B.ui.emojiPopup(x, y, (e) => s.react(m, e).catch((err) => B.toast(err.message)), { custom: true }); } }, '➕'));
     if (m.failed) {
       return B.ui.menu(x, y, [
         ['↻', 'Try again', () => { s.pending.set(conv.id, (s.pending.get(conv.id) || []).filter((p) => p !== m)); s.sendText(conv.id, m.body, m.replyTo); }],

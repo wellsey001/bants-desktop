@@ -196,11 +196,13 @@ B.composer = {
     if (tab === 'emoji') {
       const draw = () => B.composer.emojiGrid(grid, search.value.trim().toLowerCase(), (e) => {
         const t = B.composer.input;
+        const ce = B.cemoji.parse(e);
+        const ins = ce ? `:${ce.name}: ` : e; // your own emojis go in as :name:
         const at = t.selectionStart ?? t.value.length;
-        t.value = t.value.slice(0, at) + e + t.value.slice(t.selectionEnd ?? at);
-        t.selectionStart = t.selectionEnd = at + e.length;
+        t.value = t.value.slice(0, at) + ins + t.value.slice(t.selectionEnd ?? at);
+        t.selectionStart = t.selectionEnd = at + ins.length;
         t.focus();
-      });
+      }, { custom: true });
       search.oninput = draw;
       draw();
       search.focus();

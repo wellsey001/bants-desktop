@@ -160,7 +160,7 @@ B.msgs = {
       B.h('span.reaction' + (r.userIds.includes(me) ? '.me' : ''), {
         title: r.userIds.map((id) => B.store.nameOf(B.store.conversations.get(m.conversationId), id)).join(', '),
         onclick: () => B.store.react(m, r.emoji).catch((e) => B.toast(e.message)),
-      }, `${r.emoji} ${r.userIds.length > 1 ? r.userIds.length : ''}`)));
+      }, B.cemoji.label(r.emoji, 18), ` ${r.userIds.length > 1 ? r.userIds.length : ''}`)));
   },
 
   poll(conv, m) {

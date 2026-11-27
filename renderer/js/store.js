@@ -81,7 +81,7 @@ B.store = {
 
   put(convId, incoming, replace = false) {
     const map = new Map((B.store.messages.get(convId) || []).map((m) => [m.id, m]));
-    for (const m of incoming) map.set(m.id, m);
+    for (const m of incoming) { map.set(m.id, m); B.cemoji?.remember(m.emojis); }
     let list = [...map.values()].sort((a, b) => a.id - b.id);
     // A fresh first page replaces what we had if there's a gap.
     if (replace && incoming.length && list.length > incoming.length + 400) list = incoming.slice();
@@ -251,6 +251,7 @@ B.store = {
   // ───────────── actions ─────────────
 
   sendText(convId, text, replyTo = null) {
+    text = B.cemoji.expand(text); // :name: for one of your emojis
     const clientId = B.uuid();
     const pending = { id: -Date.now(), clientId, conversationId: convId, senderId: B.store.me.id, kind: 'text', body: text, replyTo, createdAt: Date.now(), reactions: [], pending: true };
     const list = B.store.pending.get(convId) || [];
@@ -321,7 +322,7 @@ B.store = {
   },
 
   async edit(m, text) {
-    const out = await B.api.patch(`/api/messages/${m.id}`, { body: text });
+    const out = await B.api.patch(`/api/messages/${m.id}`, { body: B.cemoji.expand(text) });
     B.store.handle({ type: 'message.updated', message: out });
   },
 

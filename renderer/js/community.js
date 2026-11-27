@@ -43,8 +43,8 @@ B.community = {
   // ───────────── server emojis ─────────────
 
   /** The open server's emojis, for the picker and :name: typing. */
-  serverEmojis(serverId = B.servers.channel(B.servers.activeChannel)?.serverId) {
-    return B.servers.servers.get(serverId)?.emojis || [];
+  serverEmojis(serverId = B.servers.mode === 'servers' ? B.servers.channel(B.servers.activeChannel)?.serverId : null) {
+    return serverId ? B.servers.servers.get(serverId)?.emojis || [] : [];
   },
 
   manageEmojis(s) {
@@ -352,5 +352,91 @@ B.community = {
         } }, 'Create'))), [['Done', 'white', null]]);
     dlg.box.classList.add('wide');
     draw();
+  },
+
+  // ───────────── search ─────────────
+
+  searchDialog(s) {
+    const S = B.servers;
+    let everywhere = false;
+    const input = B.h('input.field', { placeholder: 'Search messages', maxLength: 100 });
+    const scope = B.h('div.filters', { style: { padding: 0 } });
+    const results = B.h('div.search-results', B.h('div.system', 'Type at least two letters.'));
+    let timer;
+    const run = async () => {
+      const q = input.value.trim();
+      if (q.length < 2) { results.replaceChildren(B.h('div.system', 'Type at least two letters.')); return; }
+      results.replaceChildren(B.h('div.system', 'Searching…'));
+      try {
+        const list = await B.api.get((everywhere ? '/api/servers-search?q=' : `/api/servers/${s.id}/search?q=`) + encodeURIComponent(q));
+        if (!list.length) { results.replaceChildren(B.h('div.system', 'Nothing found.')); return; }
+        results.replaceChildren(...list.map((m) => {
+          const srv = S.servers.get(m.serverId);
+          const ch = S.channel(m.channelId) || S.threads.get(m.channelId);
+          return B.h('div.search-hit.chunky', { onclick: () => { B.$$('.modal-bg').forEach((x) => x.remove()); if (srv && S.openServer !== srv.id) S.open(srv.id); setTimeout(() => S.openChannel(m.channelId), 300); } },
+            B.h('div.sh-where', everywhere ? `${srv?.name || 'Server'} · ` : '', ch ? `#${ch.name}` : 'a thread', ' · ', B.clock(m.createdAt)),
+            B.h('div.sh-who', S.shown(m.author) || 'Someone'),
+            B.h('div.sh-body', S.plain(m.body, m.serverId).slice(0, 240)));
+        }));
+      } catch (e) { results.replaceChildren(B.h('div.system', e.message)); }
+    };
+    const drawScope = () => scope.replaceChildren(
+      B.h('button.chip' + (!everywhere ? '.on' : ''), { onclick: () => { everywhere = false; drawScope(); run(); } }, `In ${s.name}`),
+      B.h('button.chip' + (everywhere ? '.on' : ''), { onclick: () => { everywhere = true; drawScope(); run(); } }, 'All my servers'));
+    drawScope();
+    input.oninput = () => { clearTimeout(timer); timer = setTimeout(run, 300); };
+    const dlg = B.ui.modal('Search', B.h('div', input, scope, results), [['Close', 'white', null]]);
+    dlg.box.classList.add('wide');
+    setTimeout(() => input.focus(), 0);
+  },
+
+  // ───────────── voice messages ─────────────
+
+  recording: null, // { rec, chunks, stream, channelId, started }
+
+  async toggleRecording(c) {
+    const C = B.community;
+    if (C.recording) return C.stopRecording(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: B.devices.constraints(false).audio });
+      const type = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+      const rec = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 48000 });
+      const chunks = [];
+      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      rec.start();
+      C.recording = { rec, chunks, stream, channelId: c.id, started: Date.now() };
+      B.servers.renderComposer({ keepText: true });
+      // Esc cancels.
+      C.escRec = (e) => { if (e.key === 'Escape') C.stopRecording(false); };
+      document.addEventListener('keydown', C.escRec);
+      // Five minutes is plenty.
+      C.recTimer = setTimeout(() => C.stopRecording(true), 5 * 60_000);
+      B.toast('Recording… click ⏺ to send, Esc to cancel');
+    } catch {
+      B.toast("Couldn't use your microphone");
+    }
+  },
+
+  async stopRecording(send) {
+    const C = B.community;
+    const r = C.recording;
+    if (!r) return;
+    C.recording = null;
+    clearTimeout(C.recTimer);
+    document.removeEventListener('keydown', C.escRec);
+    const done = new Promise((res) => { r.rec.onstop = res; });
+    r.rec.stop();
+    await done;
+    r.stream.getTracks().forEach((t) => t.stop());
+    B.servers.renderComposer({ keepText: true });
+    if (!send || Date.now() - r.started < 700) return;
+    try {
+      const file = new File([new Blob(r.chunks, { type: 'audio/webm' })], 'voice-message.webm', { type: 'audio/webm' });
+      const up = await B.api.upload(file);
+      const m = await B.api.post(`/api/channels/${r.channelId}/messages`, { attachments: [up.id], clientId: B.uuid() });
+      B.servers.put(r.channelId, [m]);
+      if (B.servers.activeChannel === r.channelId) B.servers.renderMessages();
+      B.sounds.play('sent');
+    } catch (e) { B.toast(e.message); }
   },
 };

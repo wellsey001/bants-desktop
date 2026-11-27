@@ -92,11 +92,17 @@ B.avatar = (name, mediaId, size = 40, group = false) => {
 /** Turns links in text into clickable links (safely: text is never treated as HTML). */
 B.linkify = (text, mentions = [], conv = null) => {
   const out = [];
-  const re = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(@[\p{L}\p{N}_.]{2,32})/gu;
+  const re = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(@[\p{L}\p{N}_.]{2,32})|<(a?):([A-Za-z0-9_]{2,32}):(\d{1,12})>/gu;
+  const big = B.cemoji?.onlyEmojis(text);
   let last = 0;
   for (const m of text.matchAll(re)) {
     if (m.index > last) out.push(text.slice(last, m.index));
     if (m[1]) out.push(B.h('a', { href: m[1], target: '_blank', rel: 'noreferrer' }, m[1]));
+    else if (m[5]) {
+      // Custom emoji: a picture if we know it, :name: if it's gone.
+      const e = B.cemoji?.byId.get(Number(m[5]));
+      out.push(e ? B.cemoji.img(e, big ? 48 : 22) : `:${m[4]}:`);
+    }
     else out.push(B.h('span.mention', m[2]));
     last = m.index + m[0].length;
   }

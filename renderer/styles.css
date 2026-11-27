@@ -488,3 +488,14 @@ body.ptt-held .vc-btn:first-child { box-shadow: 0 0 0 3px #2ECC71; }
 .hook { padding: 10px 12px; border-radius: 12px; background: var(--card); margin-bottom: 8px; }
 .hook-top { display: flex; align-items: center; gap: 8px; }
 .hook-url { display: block; margin-top: 6px; font-size: 11px; word-break: break-all; color: var(--muted); }
+
+/* ───────── search, voice messages ───────── */
+.search-results { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; margin-top: 10px; padding: 2px 4px 6px 2px; }
+.search-hit { padding: 10px 12px; border-radius: 12px; background: var(--card); cursor: pointer; }
+.sh-where { font-size: 12px; color: var(--muted); }
+.sh-who { font-weight: 900; }
+.sh-body { white-space: pre-wrap; }
+.srv-voice { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.srv-voice audio { height: 36px; max-width: 320px; }
+.mic-btn.rec { background: #E5484D !important; color: #fff; animation: recPulse 1s infinite; }
+@keyframes recPulse { 50% { opacity: .6; } }

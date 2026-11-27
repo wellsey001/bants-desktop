@@ -68,6 +68,8 @@ B.servers = {
   changed() {
     const S = B.servers;
     B.ui.renderSwitch?.();
+    // Taskbar badge: unread chats plus server pings.
+    window.desktop?.setUnread((B.store.totalUnread?.() || 0) + S.totalPings());
     if (S.mode === 'servers') S.renderSide();
   },
 
@@ -210,10 +212,11 @@ B.servers = {
         } else {
           S.updateChannel(m.channelId, (c) => ({ ...c, lastMessageId: m.id, unread: true, mentionCount: (c.mentionCount || 0) + (ev.mentioned ? 1 : 0) }));
           const s = S.servers.get(m.serverId);
-          if (ev.mentioned && !s?.me?.muted) {
-            B.sounds.play('mention');
-            const c = S.channel(m.channelId);
-            B.notify.plain(`${S.shown(m.author)} in ${s?.name || 'a server'}`, `#${c?.name || ''}: ${S.plain(m.body, m.serverId)}`.slice(0, 200), true);
+          const c = S.channel(m.channelId);
+          const level = S.notifyLevel(c);
+          if (ev.mentioned ? level !== 'none' : level === 'all') {
+            B.sounds.play(ev.mentioned ? 'mention' : 'message');
+            B.notify.plain(`${S.shown(m.author)} in ${s?.name || 'a server'}`, `#${c?.name || ''}: ${m.poll ? '📊 ' + m.poll.question : m.attachments?.some((a) => a.mime.startsWith('audio/')) ? '🎤 Voice message' : S.plain(m.body, m.serverId)}`.slice(0, 200), true);
           }
         }
         if (m.channelId === S.activeChannel) { S.renderMessages(); S.renderTyping(); }
@@ -449,7 +452,7 @@ B.servers = {
         if (!has(c.permissions, P.CONNECT)) return B.toast("You can't join this voice channel");
         B.calls.joinVoice(c, `${c.name} · ${s.name}`);
       },
-      oncontextmenu: (e) => { e.preventDefault(); if (has(s.permissions, P.MANAGE_CHANNELS)) S.channelMenu(e.clientX, e.clientY, c); },
+      oncontextmenu: (e) => { e.preventDefault(); if (c.type !== 'category' || has(s.permissions, P.MANAGE_CHANNELS)) S.channelMenu(e.clientX, e.clientY, c); },
     },
     B.h('span.ch-ico', icon),
     B.h('span.ch-name', c.name),
@@ -520,9 +523,44 @@ B.servers = {
     ]);
   },
 
+  /** Your notification setting for a channel, falling back to its parent, then the server. */
+  notifyLevel(c) {
+    const S = B.servers;
+    if (!c) return 'all';
+    if (c.notify) return c.notify;
+    const parent = c.parentId && c.type === 'thread' ? S.channel(c.parentId) : null;
+    if (parent?.notify) return parent.notify;
+    return S.servers.get(c.serverId)?.me?.muted ? 'mentions' : 'all';
+  },
+
+  async setNotify(c, level) {
+    const S = B.servers;
+    try {
+      await B.api.request('PUT', `/api/channels/${c.id}/notify`, { level });
+      S.updateChannel(c.id, (x) => ({ ...x, notify: level }));
+      S.changed();
+      B.toast(level === 'all' ? 'You’ll hear about every message' : level === 'mentions' ? 'Only @mentions from now on' : level === 'none' ? 'No notifications from here' : 'Back to the server’s setting');
+    } catch (e) { B.toast(e.message); }
+  },
+
+  notifyItems(c) {
+    const S = B.servers;
+    const cur = c.notify;
+    const tick = (l) => (cur === l ? '✓ ' : '');
+    return [
+      ['🔔', `${tick('all')}All messages`, () => S.setNotify(c, 'all')],
+      ['＠', `${tick('mentions')}Only @mentions`, () => S.setNotify(c, 'mentions')],
+      ['🔕', `${tick('none')}Nothing`, () => S.setNotify(c, 'none')],
+      cur ? ['↺', 'Use the server’s setting', () => S.setNotify(c, null)] : null,
+    ];
+  },
+
   channelMenu(x, y, c) {
     const S = B.servers;
+    const s = S.serverOf(c);
+    if (!has(s?.permissions || 0, P.MANAGE_CHANNELS)) return B.ui.menu(x, y, c.type === 'category' ? [] : S.notifyItems(c));
     B.ui.menu(x, y, [
+      ...(c.type === 'category' ? [] : S.notifyItems(c)),
       ['✏️', 'Edit', () => S.editChannelDialog(c)],
       ['🗑', 'Delete', () => B.ui.confirm(`Delete ${c.name}?`, c.type === 'category' ? 'The channels in it stay, they just lose their category.' : "All its messages go with it. This can't be undone.", 'Delete', async () => {
         try {
@@ -615,6 +653,7 @@ B.servers = {
       B.h('div.ch-big', thread ? '🧵' : c.type === 'announcement' ? '📣' : c.type === 'forum' ? '💬' : '#'),
       B.h('div.who', B.h('div.title', c.name), B.h('div.sub', c.topic || (thread ? 'Thread' : S.serverOf(c)?.name || ''))),
       thread ? B.h('button.icon-btn', { title: 'Back to channel', onclick: () => S.openChannel(c.parentId) }, '↩') : B.h('button.icon-btn', { title: 'Threads', onclick: () => S.threadsDialog(c) }, '🧵'),
+      B.h('button.icon-btn', { title: 'Search', onclick: () => B.community.searchDialog(S.serverOf(c)) }, '🔍'),
       B.h('button.icon-btn', { title: 'Pinned messages', onclick: () => S.pinsDialog(c) }, '📌'),
       B.h('button.icon-btn', { title: 'Members', onclick: () => S.membersDialog(S.serverOf(c)) }, '👥'),
     );
@@ -865,7 +904,9 @@ B.servers = {
         m.author?.id === s.ownerId ? B.h('span', { title: 'Owner' }, ' 👑') : null,
         B.h('span.time', B.clock(m.createdAt))),
       m.poll ? B.community.renderPoll(m) : m.body ? B.h('div.text', S.rich(m.body, s), m.editedAt ? B.h('span.edited', ' (edited)') : null) : null,
-      (m.attachments || []).map((a) => (a.mime.startsWith('image/')
+      (m.attachments || []).map((a) => (a.mime.startsWith('audio/')
+        ? B.h('div.srv-voice', '🎤', B.h('audio', { controls: true, preload: 'metadata', src: B.api.mediaUrl(a.id) }))
+        : a.mime.startsWith('image/')
         ? B.h('img.media-img', { src: B.api.mediaUrl(a.id), alt: a.filename, onclick: () => B.ui.lightbox(B.api.mediaUrl(a.id)) })
         : B.h('a.file', { href: B.api.mediaUrl(a.id), target: '_blank' }, B.h('span.ico', '📎'), a.filename || 'file'))),
       m.reactions?.length ? B.h('div.srv-reactions', m.reactions.map((r) => B.h('button.reaction' + (r.userIds.includes(me) ? '.me' : ''), {
@@ -1026,6 +1067,10 @@ B.servers = {
     const pollBtn = !S.editing && c.type !== 'thread' ? B.h('button.icon-btn.picker-btn', { title: 'Make a poll', onclick: () => B.community.pollDialog(c) }, '📊') : null;
     fill(el, banner, gifBit, suggest, B.h('div.row-in', pollBtn,
       B.h('button.icon-btn.picker-btn', { title: 'Emoji', onclick: (e) => S.togglePicker(e.currentTarget, 'emoji') }, '😀'),
+      !S.editing && has(c.permissions, P.ATTACH_FILES) ? B.h('button.icon-btn.picker-btn.mic-btn' + (B.community.recording ? '.rec' : ''), {
+        title: B.community.recording ? 'Stop and send' : 'Record a voice message',
+        onclick: () => B.community.toggleRecording(c),
+      }, B.community.recording ? '⏺' : '🎤') : null,
       gifsOn && !S.editing ? B.h('button.icon-btn.picker-btn.gif-btn', { title: 'GIF', onclick: (e) => S.togglePicker(e.currentTarget, 'gifs') }, 'GIF') : null,
       box, B.h('button.btn.send', { onclick: send }, S.editing ? 'Save' : 'Send')));
     setTimeout(() => { box.focus(); autosize(); }, 0);
