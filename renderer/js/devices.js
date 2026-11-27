@@ -1,0 +1,260 @@
+// Voice & video settings: which microphone, speaker and camera to use, and how much
+// background noise to remove. Saved on this PC. Calls and voice channels read them.
+B.devices = {
+  get prefs() {
+    let p = {};
+    try { p = JSON.parse(localStorage.getItem('mediaPrefs') || '{}'); } catch {}
+    return {
+      mic: p.mic || 'default',
+      speaker: p.speaker || 'default',
+      camera: p.camera || '',
+      noise: ['off', 'standard', 'strong'].includes(p.noise) ? p.noise : 'standard',
+      echo: p.echo !== false,
+      autoGain: p.autoGain !== false,
+      gate: typeof p.gate === 'number' ? p.gate : 0.035, // how loud you need to be to get through on Strong
+    };
+  },
+  save(p) {
+    localStorage.setItem('mediaPrefs', JSON.stringify(p));
+  },
+
+  /** getUserMedia constraints from the saved settings. */
+  constraints(video, p = B.devices.prefs) {
+    const audio = {
+      echoCancellation: p.echo,
+      autoGainControl: p.autoGain,
+      noiseSuppression: p.noise !== 'off',
+    };
+    // Chrome's stronger, voice-only filter where the PC supports it.
+    if (p.noise === 'strong') audio.voiceIsolation = true;
+    if (p.mic && p.mic !== 'default') audio.deviceId = { exact: p.mic };
+    let v = false;
+    if (video) {
+      v = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+      if (p.camera) v.deviceId = { exact: p.camera };
+    }
+    return { audio, video: v };
+  },
+
+  /**
+   * Your microphone (and camera) as set in Settings. If a saved device has been
+   * unplugged, falls back to the Windows default rather than failing the call.
+   */
+  async open(video, p = B.devices.prefs) {
+    let raw;
+    try {
+      raw = await navigator.mediaDevices.getUserMedia(B.devices.constraints(video, p));
+    } catch (e) {
+      if (e.name !== 'OverconstrainedError' && e.name !== 'NotFoundError') throw e;
+      raw = await navigator.mediaDevices.getUserMedia(B.devices.constraints(video, { ...p, mic: 'default', camera: '' }));
+    }
+    return p.noise === 'strong' ? B.devices.gated(raw, p.gate) : raw;
+  },
+
+  /**
+   * Noise gate: when you're not talking, your mic goes silent, so keyboards, fans and
+   * dogs between sentences don't come through. Opens instantly, closes gently.
+   */
+  gated(raw, threshold) {
+    const track = raw.getAudioTracks()[0];
+    if (!track) return raw;
+    const ctx = new AudioContext();
+    const src = ctx.createMediaStreamSource(new MediaStream([track]));
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    const gain = ctx.createGain();
+    const out = ctx.createMediaStreamDestination();
+    src.connect(analyser);
+    src.connect(gain).connect(out);
+    const buf = new Float32Array(analyser.fftSize);
+    let openUntil = 0;
+    const tick = setInterval(() => {
+      analyser.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (const x of buf) sum += x * x;
+      const level = Math.sqrt(sum / buf.length);
+      const now = ctx.currentTime;
+      if (level > threshold) openUntil = now + 0.35; // keep open a moment after you stop
+      const target = now < openUntil ? 1 : 0;
+      gain.gain.setTargetAtTime(target, now, target ? 0.01 : 0.08);
+    }, 20);
+    const processed = out.stream.getAudioTracks()[0];
+    // Muting / stopping the processed track should reach the real mic too.
+    const stop = processed.stop.bind(processed);
+    processed.stop = () => {
+      clearInterval(tick);
+      track.stop();
+      stop();
+      ctx.close().catch(() => {});
+    };
+    Object.defineProperty(processed, 'enabled', {
+      get: () => track.enabled,
+      set: (v) => { track.enabled = v; },
+    });
+    return new MediaStream([processed, ...raw.getVideoTracks()]);
+  },
+
+  /** Lists devices. Labels only show once the app has had microphone access, so ask first. */
+  async list() {
+    let probe = null;
+    const first = await navigator.mediaDevices.enumerateDevices();
+    if (!first.some((d) => d.label)) {
+      probe = await navigator.mediaDevices.getUserMedia({ audio: true, video: first.some((d) => d.kind === 'videoinput') }).catch(() => null);
+    }
+    const all = await navigator.mediaDevices.enumerateDevices();
+    probe?.getTracks().forEach((t) => t.stop());
+    const pick = (kind) => all.filter((d) => d.kind === kind && d.deviceId !== 'communications');
+    return { mics: pick('audioinput'), speakers: pick('audiooutput'), cameras: pick('videoinput') };
+  },
+
+  /** Plays call audio through the chosen speaker. */
+  applySpeaker(el) {
+    const id = B.devices.prefs.speaker;
+    if (el.setSinkId && id && id !== 'default') el.setSinkId(id).catch(() => {});
+  },
+
+  // ───────────── the settings window ─────────────
+
+  async openSettings() {
+    const D = B.devices;
+    const p = D.prefs;
+    let devices;
+    try {
+      devices = await D.list();
+    } catch {
+      devices = { mics: [], speakers: [], cameras: [] };
+    }
+    const option = (d, sel, fallback) => B.h('option', { value: d.deviceId, selected: d.deviceId === sel }, d.label || fallback);
+    const mic = B.h('select.field', devices.mics.map((d, i) => option(d, p.mic, `Microphone ${i + 1}`)));
+    const speaker = B.h('select.field', devices.speakers.length
+      ? devices.speakers.map((d, i) => option(d, p.speaker, `Speaker ${i + 1}`))
+      : [B.h('option', { value: 'default' }, 'Windows default')]);
+    const camera = B.h('select.field', [B.h('option', { value: '', selected: !p.camera }, 'Windows default'), ...devices.cameras.map((d, i) => option(d, p.camera, `Camera ${i + 1}`))]);
+    let noise = p.noise;
+    const noiseRow = B.h('div.filters', { style: { padding: 0 } });
+    const noiseHelp = B.h('div.hint');
+    const gateRow = B.h('div.gate-row');
+    const gate = B.h('input', { type: 'range', min: 0.005, max: 0.12, step: 0.005, value: p.gate });
+    const drawNoise = () => {
+      noiseRow.replaceChildren(...[['off', 'Off'], ['standard', 'Standard'], ['strong', 'Strong']].map(([k, label]) =>
+        B.h('button.chip' + (noise === k ? '.on' : ''), { onclick: () => { noise = k; drawNoise(); restartTest(); } }, label)));
+      noiseHelp.textContent = {
+        off: 'Everything your mic hears goes through. Best for music.',
+        standard: 'Removes steady hum, fans and hiss. Good for most rooms.',
+        strong: "Also cuts out keyboards, clicks and noise between sentences. Only your voice gets through when you're talking.",
+      }[noise];
+      gateRow.classList.toggle('hidden', noise !== 'strong');
+    };
+    const echo = B.h('input', { type: 'checkbox', checked: p.echo });
+    const autoGain = B.h('input', { type: 'checkbox', checked: p.autoGain });
+
+    // Live mic meter, and a camera preview, using the settings as they're picked.
+    const meter = B.h('div.meter', B.h('div.meter-fill'), B.h('div.meter-gate'));
+    const preview = B.h('video.cam-preview', { autoplay: true, muted: true, playsInline: true });
+    const camNote = B.h('div.hint');
+    let test = null;
+    let camStream = null;
+    let raf = 0;
+    const current = () => ({ mic: mic.value || 'default', speaker: speaker.value || 'default', camera: camera.value, noise, echo: echo.checked, autoGain: autoGain.checked, gate: Number(gate.value) });
+    const stopTest = () => {
+      cancelAnimationFrame(raf);
+      test?.stream.getTracks().forEach((t) => t.stop());
+      test?.ctx.close().catch(() => {});
+      test = null;
+    };
+    const restartTest = async () => {
+      stopTest();
+      try {
+        const stream = await D.open(false, current());
+        const ctx = new AudioContext();
+        const an = ctx.createAnalyser();
+        an.fftSize = 512;
+        ctx.createMediaStreamSource(stream).connect(an);
+        const buf = new Float32Array(an.fftSize);
+        test = { stream, ctx };
+        const fill = meter.querySelector('.meter-fill');
+        meter.querySelector('.meter-gate').style.left = Math.min(100, (Number(gate.value) / 0.25) * 100) + '%';
+        meter.querySelector('.meter-gate').style.display = noise === 'strong' ? 'block' : 'none';
+        const draw = () => {
+          an.getFloatTimeDomainData(buf);
+          let sum = 0;
+          for (const x of buf) sum += x * x;
+          const level = Math.sqrt(sum / buf.length);
+          fill.style.width = Math.min(100, (level / 0.25) * 100) + '%';
+          raf = requestAnimationFrame(draw);
+        };
+        draw();
+      } catch (e) {
+        meter.querySelector('.meter-fill').style.width = '0';
+        B.toast("Couldn't open that microphone");
+      }
+    };
+    const restartCam = async () => {
+      camStream?.getTracks().forEach((t) => t.stop());
+      camStream = null;
+      if (!devices.cameras.length) {
+        camNote.textContent = 'No camera found.';
+        return;
+      }
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({ video: B.devices.constraints(true, current()).video });
+        preview.srcObject = camStream;
+        camNote.textContent = '';
+      } catch {
+        camNote.textContent = "Couldn't open that camera. Is another app using it?";
+      }
+    };
+    mic.onchange = restartTest;
+    echo.onchange = restartTest;
+    autoGain.onchange = restartTest;
+    gate.oninput = () => {
+      meter.querySelector('.meter-gate').style.left = Math.min(100, (Number(gate.value) / 0.25) * 100) + '%';
+    };
+    gate.onchange = restartTest;
+    camera.onchange = restartCam;
+    const playTest = () => {
+      // A short two-note chime through the chosen speaker.
+      const a = new Audio('sounds/sound_message_arcade.ogg');
+      D.applySpeakerTo(a, speaker.value);
+      a.play().catch(() => {});
+    };
+    drawNoise();
+    gateRow.append(B.h('span', 'Sensitivity'), gate, B.h('span.hint', 'Drag right if background noise still gets through, left if your quiet words get cut off.'));
+
+    const { close } = B.ui.modal('Voice & video', B.h('div.media-settings',
+      B.h('label', 'Microphone'), mic,
+      meter,
+      B.h('div.hint', 'Talk and watch the bar move.'),
+      B.h('label', 'Background noise reduction'), noiseRow, noiseHelp, gateRow,
+      B.h('label.pick-row', echo, 'Echo cancellation (stops others hearing themselves through your speakers)'),
+      B.h('label.pick-row', autoGain, 'Automatically adjust mic volume'),
+      B.h('label', 'Speaker'),
+      B.h('div', { style: { display: 'flex', gap: '8px' } }, speaker, B.h('button.btn.white', { onclick: playTest }, 'Test')),
+      B.h('label', 'Camera'), camera, preview, camNote), [
+      ['Cancel', 'white', () => { stopTest(); camStream?.getTracks().forEach((t) => t.stop()); }],
+      ['Save', '', async () => {
+        stopTest();
+        camStream?.getTracks().forEach((t) => t.stop());
+        D.save(current());
+        await B.calls.applyDeviceChange?.();
+        B.toast('Saved');
+      }],
+    ]);
+    // Closing with Esc or clicking outside should also free the mic and camera.
+    const bg = B.$$('.modal-bg').at(-1);
+    new MutationObserver((_, obs) => {
+      if (!bg.isConnected) {
+        stopTest();
+        camStream?.getTracks().forEach((t) => t.stop());
+        obs.disconnect();
+      }
+    }).observe(document.body, { childList: true });
+    restartTest();
+    restartCam();
+    return close;
+  },
+
+  applySpeakerTo(el, id) {
+    if (el.setSinkId && id && id !== 'default') el.setSinkId(id).catch(() => {});
+  },
+};

@@ -192,10 +192,8 @@ B.calls = {
 
   async getMedia(video) {
     if (B.calls.local) return B.calls.local;
-    B.calls.local = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: video ? { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } : false,
-    });
+    // Microphone, camera and noise reduction as chosen in Settings → Voice & video.
+    B.calls.local = await B.devices.open(video);
     B.calls.render();
     return B.calls.local;
   },
@@ -437,9 +435,38 @@ B.calls = {
     );
   },
 
+  /**
+   * Settings changed mid-call: swap in the new mic/camera without dropping anyone.
+   * replaceTrack keeps the connections as they are, so nobody has to reconnect.
+   */
+  async applyDeviceChange() {
+    const st = B.calls.state;
+    const old = B.calls.local;
+    if (!st || !old) return;
+    let fresh;
+    try {
+      fresh = await B.devices.open(!!old.getVideoTracks().length);
+    } catch {
+      return B.toast("Couldn't switch to that device");
+    }
+    for (const p of B.calls.peers.values()) {
+      for (const sender of p.pc?.getSenders() || []) {
+        const kind = sender.track?.kind;
+        const t = kind && fresh.getTracks().find((x) => x.kind === kind);
+        if (t) await sender.replaceTrack(t).catch(() => {});
+      }
+    }
+    fresh.getAudioTracks().forEach((t) => (t.enabled = !st.muted));
+    fresh.getVideoTracks().forEach((t) => (t.enabled = st.cameraOn !== false));
+    B.calls.local = fresh;
+    old.getTracks().forEach((t) => t.stop());
+    B.calls.render();
+  },
+
   /** A <video> (or hidden one for audio) playing a stream. */
   media(stream, audioOnly, cls = '') {
     const v = B.h('video' + (cls ? '.' + cls : ''), { autoplay: true, playsInline: true });
+    B.devices.applySpeaker(v);
     if (audioOnly) v.style.display = 'none';
     v.srcObject = stream;
     return v;

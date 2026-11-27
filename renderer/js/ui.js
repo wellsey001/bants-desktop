@@ -470,6 +470,7 @@ B.ui = {
       B.h('label.pick-row', notif, 'Show notifications'),
       B.h('label.pick-row', sounds, 'Play sounds'),
       B.h('label.pick-row', boot, 'Start Bants when Windows starts (in the tray)'),
+      B.h('button.btn.white', { style: { margin: '6px 0 10px' }, onclick: () => B.devices.openSettings() }, '🎙 Voice & video…'),
       B.h('p', { style: { fontSize: '12.5px', color: 'var(--muted)' } }, `Bants for Windows ${version} · ${B.api.server.replace(/^https?:\/\//, '')}`),
       B.h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
         B.h('button.btn.white', { onclick: async () => {

@@ -316,3 +316,13 @@ select.field { width: 100%; border: var(--chunk); border-radius: 12px; padding: 
 .voice-panel .vp-alone { font-size: 12.5px; }
 .voice-panel .status { font-size: 12px; margin-top: 6px; opacity: 0.85; }
 body:has(.voice-panel) .server-side, body:has(.voice-panel) .chat-list { padding-bottom: 140px; }
+
+/* Voice & video settings */
+.media-settings .hint { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+.meter { position: relative; height: 14px; border: 2px solid var(--outline); border-radius: 99px; background: var(--card); overflow: hidden; margin-top: 8px; }
+.meter-fill { height: 100%; width: 0; background: var(--green); transition: width 60ms linear; }
+.meter-gate { position: absolute; top: -2px; bottom: -2px; width: 3px; background: var(--pink); display: none; }
+.gate-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; font-weight: 600; }
+.gate-row input { flex: 1; accent-color: var(--purple); }
+.gate-row .hint { flex-basis: 100%; font-weight: 400; }
+.cam-preview { width: 100%; aspect-ratio: 16 / 9; background: #000; border: var(--chunk); border-radius: 12px; margin-top: 8px; object-fit: cover; transform: scaleX(-1); }
