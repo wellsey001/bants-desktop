@@ -1,0 +1,126 @@
+// Start-up: sign in, load your chats, connect, and wire up notifications and sounds.
+B.sounds = {
+  play(kind) {
+    if (localStorage.getItem('sounds') === 'off') return;
+    const a = new Audio(`sounds/sound_${kind}_arcade.ogg`);
+    a.volume = 0.5;
+    a.play().catch(() => {});
+  },
+};
+
+B.notify = {
+  /** A new message: sound if you're looking at the chat, a Windows notification if you're not. */
+  async message(c, m, looking) {
+    if (c.muted && !(m.meta?.mentions || []).includes(B.store.me.id)) return;
+    const focused = await window.desktop?.isFocused?.().catch(() => document.hasFocus());
+    if (looking && focused) return B.sounds.play('incoming');
+    const mentioned = (m.meta?.mentions || []).includes(B.store.me.id);
+    B.sounds.play(mentioned ? 'mention' : 'message');
+    if (localStorage.getItem('notify') === 'off') return;
+    const s = B.store;
+    const who = s.nameOf(c, m.senderId);
+    const title = c.type === 'group' ? s.title(c) : who;
+    const body = (c.type === 'group' ? who + ': ' : '') + s.preview(m);
+    window.desktop?.notify({ title, body: body.slice(0, 200), tag: String(c.id), silent: true });
+  },
+
+  plain(title, body, silent = false) {
+    if (localStorage.getItem('notify') === 'off') return;
+    window.desktop?.notify({ title, body, tag: '', silent });
+  },
+};
+
+B.app = {
+  async start() {
+    if (B.api.token) {
+      try {
+        await B.app.enter();
+        return;
+      } catch (e) {
+        if (e.status !== 401) {
+          // Server unreachable: show the app anyway and keep trying in the background.
+          B.toast(e.message);
+        }
+      }
+    }
+    B.app.login();
+  },
+
+  async enter() {
+    await B.store.boot();
+    B.ui.mount();
+    B.realtime.on((ev) => B.store.handle(ev));
+    B.realtime.start();
+    window.desktop?.onOpenChat((tag) => tag && B.ui.openChat(Number(tag)));
+    window.desktop?.onUpdateReady((v) => B.ui.showUpdate(v));
+    window.desktop?.onResume(() => B.realtime.reconnectNow());
+  },
+
+  login(error = '') {
+    let server = B.api.server;
+    const user = B.h('input.field', { placeholder: 'Username', autocomplete: 'username' });
+    const pass = B.h('input.field', { placeholder: 'Password', type: 'password', autocomplete: 'current-password' });
+    const err = B.h('div.err', error);
+    const btn = B.h('button.btn', 'Sign in');
+    const serverLine = B.h('div.server', { title: 'Change server' }, 'Server: ' + server.replace(/^https?:\/\//, ''));
+    serverLine.onclick = () => {
+      const v = prompt('Bants server address', server);
+      if (v) {
+        server = B.api.normalise(v);
+        serverLine.textContent = 'Server: ' + server.replace(/^https?:\/\//, '');
+      }
+    };
+    const go = async () => {
+      if (!user.value.trim() || !pass.value) return (err.textContent = 'Enter your username and password');
+      btn.disabled = true;
+      btn.textContent = 'Signing in…';
+      err.textContent = '';
+      try {
+        B.api.server = server;
+        const r = await B.api.post('/api/auth/login', { username: user.value.trim(), password: pass.value, deviceName: 'Windows PC' });
+        B.api.token = r.token;
+        await B.app.enter();
+      } catch (e) {
+        err.textContent = e.message;
+        btn.disabled = false;
+        btn.textContent = 'Sign in';
+      }
+    };
+    btn.onclick = go;
+    pass.addEventListener('keydown', (e) => e.key === 'Enter' && go());
+    user.addEventListener('keydown', (e) => e.key === 'Enter' && pass.focus());
+    B.$('#app').replaceChildren(B.h('div.login', B.h('div.card.chunky',
+      B.h('img', { src: 'img/logo.png', alt: 'Bants' }),
+      B.h('h1.brico', 'Bants'),
+      B.h('p', 'Sign in with your Bants account'),
+      user, pass, err, btn, serverLine,
+      B.h('p', { style: { fontSize: '12px', marginTop: '12px' } }, 'No account? Make one in the Bants phone app first.'))));
+    setTimeout(() => user.focus(), 0);
+  },
+
+  async signOut() {
+    try { await B.api.post('/api/auth/logout'); } catch {}
+    B.app.signedOut();
+  },
+
+  signedOut() {
+    if (!B.api.token && !B.store.me) return;
+    B.realtime.stop();
+    B.calls.state && B.calls.finish(null);
+    B.api.token = null;
+    B.store.me = null;
+    B.store.conversations.clear();
+    B.store.messages.clear();
+    window.desktop?.setUnread(0);
+    B.app.login();
+  },
+};
+
+// Keyboard shortcuts: Ctrl+K search, Ctrl+N new chat, Esc closes menus.
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); B.$('.search')?.focus(); }
+  if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); B.store.me && B.ui.newChat(); }
+  if (e.key === 'Escape') { B.ui.closeMenu?.(); B.composer.closePicker?.(); }
+});
+
+B.app.start();

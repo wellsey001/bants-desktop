@@ -1,0 +1,168 @@
+// Bants for Windows: the window, tray icon, notifications and auto-updates.
+// The chat app itself lives in renderer/ and talks straight to your Bants server.
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, nativeImage, Notification, session, powerMonitor } = require('electron');
+const path = require('path');
+const { autoUpdater } = require('electron-updater');
+
+app.setAppUserModelId('com.wellsey.bants.desktop'); // needed for Windows notifications
+
+let win = null;
+let tray = null;
+let quitting = false;
+let unread = 0;
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => show());
+}
+
+function show() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1180,
+    height: 780,
+    minWidth: 760,
+    minHeight: 520,
+    backgroundColor: '#FFF7E0',
+    title: 'Bants',
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: true,
+    },
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.once('ready-to-show', () => {
+    if (!process.argv.includes('--hidden')) win.show();
+  });
+
+  // Closing the window keeps Bants running in the tray, so messages and calls still come in.
+  win.on('close', (e) => {
+    if (!quitting) {
+      e.preventDefault();
+      win.hide();
+    }
+  });
+
+  // Links open in your normal browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('file://')) {
+      e.preventDefault();
+      if (/^https?:/.test(url)) shell.openExternal(url);
+    }
+  });
+}
+
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'renderer', 'img', 'tray.png')));
+  tray.setToolTip('Bants');
+  tray.on('click', show);
+  refreshTrayMenu();
+}
+
+function refreshTrayMenu() {
+  if (!tray) return;
+  tray.setToolTip(unread ? `Bants · ${unread} unread` : 'Bants');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open Bants', click: show },
+    { type: 'separator' },
+    {
+      label: 'Start with Windows',
+      type: 'checkbox',
+      checked: app.getLoginItemSettings().openAtLogin,
+      click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }),
+    },
+    { label: 'Check for updates', click: () => autoUpdater.checkForUpdatesAndNotify().catch(() => {}) },
+    { type: 'separator' },
+    { label: 'Quit Bants', click: () => { quitting = true; app.quit(); } },
+  ]));
+}
+
+// ───────────── bridge to the chat app ─────────────
+
+ipcMain.on('unread', (_e, count) => {
+  unread = count;
+  if (win) {
+    // Red dot with the count on the taskbar icon.
+    win.setOverlayIcon(count ? badge(count) : null, count ? `${count} unread` : '');
+    if (count && !win.isFocused()) win.flashFrame(true);
+  }
+  refreshTrayMenu();
+});
+
+ipcMain.on('notify', (_e, { title, body, tag, silent }) => {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body, silent: !!silent, icon: path.join(__dirname, 'build', 'icon.png') });
+  n.on('click', () => {
+    show();
+    win?.webContents.send('open-chat', tag);
+  });
+  n.show();
+});
+
+ipcMain.on('show', show);
+ipcMain.handle('version', () => app.getVersion());
+ipcMain.handle('focused', () => !!win?.isFocused() && win.isVisible());
+ipcMain.handle('login-item', (_e, on) => {
+  if (typeof on === 'boolean') app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
+  refreshTrayMenu();
+  return app.getLoginItemSettings().openAtLogin;
+});
+ipcMain.handle('check-updates', async () => {
+  try {
+    const r = await autoUpdater.checkForUpdates();
+    return r?.updateInfo?.version && r.updateInfo.version !== app.getVersion() ? r.updateInfo.version : null;
+  } catch (e) {
+    return null;
+  }
+});
+ipcMain.on('install-update', () => {
+  quitting = true;
+  autoUpdater.quitAndInstall();
+});
+
+/** A small red circle with a number, for the taskbar. */
+function badge(count) {
+  const text = count > 99 ? '99+' : String(count);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15" fill="#FF4D8D" stroke="#111" stroke-width="2"/><text x="16" y="21" font-family="Segoe UI, Arial" font-size="${text.length > 2 ? 11 : 15}" font-weight="bold" fill="#fff" text-anchor="middle">${text}</text></svg>`;
+  return nativeImage.createFromDataURL('data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64'));
+}
+
+// ───────────── start-up ─────────────
+
+app.whenReady().then(() => {
+  // Calls need the microphone and camera; screen picker isn't used.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
+    cb(['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
+  });
+  createWindow();
+  createTray();
+
+  // Updates download quietly in the background and install when Bants restarts.
+  autoUpdater.autoDownload = true;
+  autoUpdater.on('update-downloaded', (info) => win?.webContents.send('update-ready', info.version));
+  autoUpdater.checkForUpdates().catch(() => {});
+  setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 4 * 3600_000);
+
+  // Reconnect promptly after the PC wakes up.
+  powerMonitor.on('resume', () => win?.webContents.send('resume'));
+});
+
+app.on('before-quit', () => { quitting = true; });
+app.on('window-all-closed', (e) => e.preventDefault());

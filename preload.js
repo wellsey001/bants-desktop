@@ -1,0 +1,16 @@
+// The small, safe set of things the chat app is allowed to ask Windows for.
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('desktop', {
+  setUnread: (count) => ipcRenderer.send('unread', count),
+  notify: (n) => ipcRenderer.send('notify', n),
+  show: () => ipcRenderer.send('show'),
+  version: () => ipcRenderer.invoke('version'),
+  isFocused: () => ipcRenderer.invoke('focused'),
+  loginItem: (on) => ipcRenderer.invoke('login-item', on),
+  checkUpdates: () => ipcRenderer.invoke('check-updates'),
+  installUpdate: () => ipcRenderer.send('install-update'),
+  onOpenChat: (fn) => ipcRenderer.on('open-chat', (_e, tag) => fn(tag)),
+  onUpdateReady: (fn) => ipcRenderer.on('update-ready', (_e, v) => fn(v)),
+  onResume: (fn) => ipcRenderer.on('resume', () => fn()),
+});

@@ -1,0 +1,38 @@
+{
+  "name": "bants-desktop",
+  "productName": "Bants",
+  "version": "1.0.0",
+  "description": "Bants for Windows",
+  "author": "wellsey001",
+  "license": "UNLICENSED",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check main.js && node --check preload.js && for f in renderer/js/*.js; do node --check $f || exit 1; done",
+    "dist": "electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.wellsey.bants.desktop",
+    "productName": "Bants",
+    "files": ["main.js", "preload.js", "renderer/**/*", "build/icon.png", "build/icon.ico"],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.ico",
+      "artifactName": "Bants-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "Bants",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [{ "provider": "github", "owner": "wellsey001", "repo": "bants-desktop", "releaseType": "release" }]
+  }
+}
