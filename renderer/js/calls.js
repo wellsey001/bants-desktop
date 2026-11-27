@@ -448,12 +448,7 @@ B.calls = {
         B.h('span.vp-ico', '🔊'),
         B.h('div.vp-what', { title: 'Open the voice channel', style: { cursor: 'pointer' }, onclick: () => B.servers?.showVoice?.(st.voice) },
           B.h('b', st.status === 'active' ? (live ? 'You’re live' : 'Voice connected') : 'Connecting…'), B.h('span', st.peerName))),
-      B.h('div.vp-buttons',
-        B.h('button.icon-btn' + (st.muted ? '.off' : ''), { title: st.muted ? 'Unmute' : 'Mute', onclick: () => B.calls.toggleMute() }, st.muted ? '🔇' : '🎙'),
-        B.h('button.icon-btn' + (B.calls.camStream ? '.on' : ''), { title: B.calls.camStream ? 'Turn camera off' : 'Turn camera on', onclick: () => B.calls.toggleVoiceCamera() }, '📷'),
-        B.h('button.icon-btn' + (live ? '.on' : ''), { title: live ? 'Stop sharing' : 'Share your screen', onclick: () => (live ? B.calls.stopScreen() : B.calls.screenPicker()) }, '🖥'),
-        B.h('button.icon-btn', { title: 'Open the voice channel', onclick: () => B.servers?.showVoice?.(st.voice) }, '⤢'),
-        B.h('button.icon-btn.end', { title: 'Leave voice', onclick: () => B.calls.hangUp() }, '✆')),
+      B.h('div.vp-buttons', B.voiceButtons(true)),
       B.h('div.vp-people', people.length ? people.map((p) => B.h('span.vp-person', { title: p.displayName }, B.avatar(p.displayName, p.avatar, 26))) : B.h('span.vp-alone', 'Just you so far')),
       B.h('div.status', B.calls.statusText()),
     );

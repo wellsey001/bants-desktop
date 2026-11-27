@@ -6,6 +6,40 @@
 // so nobody has to reconnect, and the other side knows which picture is which from
 // the slot it arrives in. Android uses the same order.
 
+/** Simple line icons for the voice controls (they follow the button's text colour). */
+const ICONS = {
+  mic: '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
+  micOff: '<path d="M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3"/><path d="M5 11a7 7 0 0 0 11.2 5.6M19 11a7 7 0 0 1-.5 2.6M12 18v3M8 21h8M3 3l18 18"/>',
+  cam: '<rect x="2.5" y="6.5" width="13" height="11" rx="2.5"/><path d="M15.5 10.5l6-3.5v10l-6-3.5z"/>',
+  camOff: '<path d="M15.5 13v-4a2.5 2.5 0 0 0-2.5-2.5H9M5 6.5A2.5 2.5 0 0 0 2.5 9v6A2.5 2.5 0 0 0 5 17.5h8a2.5 2.5 0 0 0 2.3-1.5M15.5 10.5l6-3.5v10l-6-3.5M3 3l18 18"/>',
+  screen: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 13.5V7.5M9 10l3-3 3 3"/>',
+  screenOff: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4M9 8l6 6M15 8l-6 6"/>',
+  leave: '<path d="M3.5 14.5c4.7-4.6 12.3-4.6 17 0l-2.2 2.6-3.6-1.3v-2.4a10 10 0 0 0-5.4 0v2.4l-3.6 1.3z"/>',
+  expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+};
+B.icon = (name, size = 20) => {
+  const el = document.createElement('span');
+  el.className = 'ico';
+  el.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+  return el;
+};
+
+/** The voice buttons, shared by the stage and the little panel in the corner. */
+B.voiceButtons = (compact) => {
+  const st = B.calls.state;
+  const cam = !!B.calls.camStream;
+  const live = !!B.calls.screenStream;
+  const btn = (cls, title, icon, onclick, label) => B.h('button.vc-btn' + cls, { title, onclick }, B.icon(icon, compact ? 18 : 22), label && !compact ? B.h('span', label) : null);
+  return [
+    btn(st.muted ? '.active' : '', st.muted ? 'Unmute' : 'Mute', st.muted ? 'micOff' : 'mic', () => B.calls.toggleMute()),
+    btn(cam ? '.active' : '', cam ? 'Turn camera off' : 'Turn camera on', cam ? 'cam' : 'camOff', () => B.calls.toggleVoiceCamera()),
+    btn((live ? '.live' : '') + (compact ? '' : '.wide'), live ? 'Stop sharing' : 'Share your screen', live ? 'screenOff' : 'screen',
+      () => (live ? B.calls.stopScreen() : B.calls.screenPicker()), live ? 'Stop sharing' : 'Share screen'),
+    compact ? btn('', 'Open the voice channel', 'expand', () => B.servers?.showVoice?.(st.voice)) : null,
+    btn('.danger', 'Leave voice', 'leave', () => B.calls.hangUp()),
+  ];
+};
+
 /** Quality presets. Bitrates are per person you're sending to (voice channels are a mesh). */
 const CAM_RES = { 360: [640, 360], 720: [1280, 720], 1080: [1920, 1080] };
 const CAM_BITRATE = { 360: 600_000, 720: 1_500_000, 1080: 3_000_000 };

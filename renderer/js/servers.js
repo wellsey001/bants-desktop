@@ -540,7 +540,10 @@ B.servers = {
     if (c.type === 'voice') {
       // Voice channels: the video stage, with the channel's own text chat beside it.
       S.stageEl = B.h('div.stage');
-      main.replaceChildren(S.head, B.h('div.voice-layout', S.stageEl, B.h('div.voice-chat', S.msgEl, S.typingEl, S.composerEl)));
+      const chat = B.h('div.voice-chat', S.msgEl, S.typingEl, S.composerEl);
+      const saved = Number(localStorage.getItem('voiceChatWidth')) || 360;
+      chat.style.width = saved + 'px';
+      main.replaceChildren(S.head, B.h('div.voice-layout', S.stageEl, S.splitter(chat), chat));
       S.renderStage();
     } else main.replaceChildren(S.head, S.msgEl, S.typingEl, S.composerEl);
     S.renderHead();
@@ -581,6 +584,41 @@ B.servers = {
       B.h('button.icon-btn', { title: 'Pinned messages', onclick: () => S.pinsDialog(c) }, '📌'),
       B.h('button.icon-btn', { title: 'Members', onclick: () => S.membersDialog(S.serverOf(c)) }, '👥'),
     );
+  },
+
+  /**
+   * Drag handle between the video stage and the voice chat. Drag to resize; double-click to reset.
+   * The width is remembered.
+   */
+  splitter(chat) {
+    const bar = B.h('div.vsplit', { title: 'Drag to resize the chat · double-click to reset' });
+    const clamp = (w) => {
+      const total = chat.parentElement?.clientWidth || window.innerWidth;
+      return Math.round(Math.max(260, Math.min(w, total - 320)));
+    };
+    bar.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      bar.setPointerCapture(e.pointerId);
+      bar.classList.add('dragging');
+      const startX = e.clientX;
+      const startW = chat.getBoundingClientRect().width;
+      const move = (ev) => { chat.style.width = clamp(startW + (startX - ev.clientX)) + 'px'; };
+      const up = () => {
+        bar.classList.remove('dragging');
+        bar.removeEventListener('pointermove', move);
+        bar.removeEventListener('pointerup', up);
+        bar.removeEventListener('pointercancel', up);
+        localStorage.setItem('voiceChatWidth', String(parseInt(chat.style.width, 10)));
+      };
+      bar.addEventListener('pointermove', move);
+      bar.addEventListener('pointerup', up);
+      bar.addEventListener('pointercancel', up);
+    });
+    bar.addEventListener('dblclick', () => {
+      chat.style.width = '360px';
+      localStorage.removeItem('voiceChatWidth');
+    });
+    return bar;
   },
 
   /** From the voice panel: open the server and the voice channel you're in. */
@@ -663,13 +701,8 @@ B.servers = {
     const focused = entries.find((e) => e.key === S.focus);
     const rest = entries.filter((e) => e !== focused);
     const cols = rest.length <= 1 ? 1 : rest.length <= 4 ? 2 : 3;
-    const controls = B.h('div.stage-controls',
-      B.h('button.icon-btn' + (st.muted ? '.off' : ''), { title: st.muted ? 'Unmute' : 'Mute', onclick: () => B.calls.toggleMute() }, st.muted ? '🔇' : '🎙'),
-      B.h('button.icon-btn' + (B.calls.camStream ? '.on' : ''), { title: B.calls.camStream ? 'Turn camera off' : 'Turn camera on', onclick: () => B.calls.toggleVoiceCamera() }, '📷'),
-      B.h('button.btn' + (B.calls.screenStream ? '.pink' : '.white'), { onclick: () => (B.calls.screenStream ? B.calls.stopScreen() : B.calls.screenPicker()) },
-        B.calls.screenStream ? 'Stop sharing' : '🖥 Share screen'),
-      B.calls.screenStream && B.calls.screenQuality ? B.h('span.stage-q', `${B.calls.screenQuality.res === 'source' ? 'Source' : B.calls.screenQuality.res + 'p'} · ${B.calls.screenQuality.fps} fps`) : null,
-      B.h('button.icon-btn.end', { title: 'Leave voice', onclick: () => B.calls.hangUp() }, '✆'));
+    const controls = B.h('div.stage-controls', B.voiceButtons(false),
+      B.calls.screenStream && B.calls.screenQuality ? B.h('span.stage-q', `${B.calls.screenQuality.res === 'source' ? 'Source' : B.calls.screenQuality.res + 'p'} · ${B.calls.screenQuality.fps} fps`) : null);
     fill(el,
       focused ? B.h('div.stage-focus', tile(focused)) : null,
       B.h('div.stage-grid' + (focused ? '.strip' : ''), { style: focused ? undefined : { gridTemplateColumns: `repeat(${cols}, 1fr)` } }, rest.map(tile)),
