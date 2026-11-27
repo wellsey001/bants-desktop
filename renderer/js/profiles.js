@@ -24,6 +24,7 @@ B.profiles = {
       status: u.customStatus,
       statusEmoji: u.statusEmoji,
       online: member.online,
+      theme: u.themeColours, decoration: u.decoration, effect: u.profileEffect, nameStyle: u.nameStyle,
     };
   },
 
@@ -31,11 +32,12 @@ B.profiles = {
   card(p, extra = {}) {
     const banner = B.h('div.pc-banner', { style: { background: p.accent != null ? hexColour(p.accent) : 'var(--purple)' } },
       p.banner ? B.h('img', { src: B.api.mediaUrl(p.banner), alt: '' }) : null);
-    const av = B.h('div.pc-avatar', B.avatar(p.displayName || p.name, p.avatar, 84), p.online ? B.h('div.pc-online', { title: 'Online' }) : null);
-    return B.h('div.pc',
+    const av = B.h('div.pc-avatar', B.flair.decorate(B.avatar(p.displayName || p.name, p.avatar, 84), p.decoration), p.online ? B.h('div.pc-online', { title: 'Online' }) : null);
+    const theme = B.flair.themeStyle(p.theme);
+    return B.h('div.pc' + (theme ? '.themed' : ''), { style: theme ? { background: theme } : undefined },
       banner, av,
       B.h('div.pc-body',
-        B.h('div.pc-name', p.name || 'Your name'),
+        B.h('div.pc-name', B.flair.name(p.name || 'Your name', p.nameStyle)),
         B.h('div.pc-user', '@' + (p.username || 'you'), p.pronouns ? B.h('span', ' · ' + p.pronouns) : null),
         p.status || p.statusEmoji ? B.h('div.pc-status', p.statusEmoji ? B.h('span', p.statusEmoji + ' ') : null, p.status || '') : null,
         p.bio ? [B.h('div.pc-h', 'ABOUT ME'), B.h('div.pc-bio', p.bio)] : null,
@@ -122,6 +124,7 @@ B.profiles = {
     }
     pop.replaceChildren(P.card(p, { roles, since: data.memberSince, joined: data.joinedAt, mutual: data.mutualServers, actions }));
     place();
+    B.flair.play(pop.querySelector('.pc'), p.effect);
   },
 
   /** Small helper for picking and uploading a picture. */
@@ -146,12 +149,19 @@ B.profiles = {
     const st = {
       displayName: me.displayName, about: me.about || '', avatar: me.avatar, banner: me.banner || null,
       accentColour: me.accentColour ?? null, pronouns: me.pronouns || '', customStatus: me.customStatus || '', statusEmoji: me.statusEmoji || '',
+      themeColours: me.themeColours || null, decoration: me.decoration || null, profileEffect: me.profileEffect || null, nameStyle: me.nameStyle || null,
     };
+    let lastEffect = st.profileEffect;
     const preview = B.h('div.pc-preview');
     const draw = () => preview.replaceChildren(P.card({
       name: st.displayName, displayName: st.displayName, username: me.username, avatar: st.avatar, banner: st.banner,
       accent: st.accentColour, pronouns: st.pronouns, bio: st.about, status: st.customStatus, statusEmoji: st.statusEmoji, online: true,
-    }));
+      theme: st.themeColours, decoration: st.decoration, nameStyle: st.nameStyle,
+    }), (() => {
+      // Show the effect when it's picked.
+      if (st.profileEffect !== lastEffect) { lastEffect = st.profileEffect; setTimeout(() => B.flair.play(preview.querySelector('.pc'), st.profileEffect), 0); }
+      return '';
+    })());
     const input = (key, attrs) => {
       const el = B.h(attrs.multiline ? 'textarea.field' : 'input.field', { maxLength: attrs.max, placeholder: attrs.placeholder || '', rows: attrs.multiline ? 3 : undefined }, attrs.multiline ? st[key] : null);
       if (!attrs.multiline) el.value = st[key];
@@ -183,7 +193,8 @@ B.profiles = {
         B.h('label', 'About me'), input('about', { max: 190, multiline: true, placeholder: 'A bit about you' }),
         B.h('label', 'Avatar'), picBtns('avatar', 'avatar'),
         B.h('label', 'Banner'), picBtns('banner', 'banner'),
-        B.h('label', 'Profile colour (shows when there\'s no banner)'), swatches),
+        B.h('label', 'Profile colour (shows when there\'s no banner)'), swatches,
+        B.flair.editorFields(st, draw)),
       B.h('div.pe-preview', B.h('div.pc-h', 'PREVIEW'), preview)), [
       ['Cancel', 'white', null],
       ['Save', '', async () => {

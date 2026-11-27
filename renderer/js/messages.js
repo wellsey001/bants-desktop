@@ -157,7 +157,8 @@ B.msgs = {
     const me = B.store.me.id;
     const mine = m.senderId === me;
     return B.h('div.reactions' + (mine ? '.mine' : ''), m.reactions.map((r) =>
-      B.h('span.reaction' + (r.userIds.includes(me) ? '.me' : ''), {
+      B.h('span.reaction' + (r.userIds.includes(me) ? '.me' : '') + (r.superIds?.length ? '.super' : ''), {
+        dataset: { mid: m.id, emoji: r.emoji },
         title: r.userIds.map((id) => B.store.nameOf(B.store.conversations.get(m.conversationId), id)).join(', '),
         onclick: () => B.store.react(m, r.emoji).catch((e) => B.toast(e.message)),
       }, B.cemoji.label(r.emoji, 18), ` ${r.userIds.length > 1 ? r.userIds.length : ''}`)));

@@ -314,11 +314,12 @@ B.store = {
     B.store.handle({ type: 'message.ack', message: m });
   },
 
-  async react(m, emoji) {
+  async react(m, emoji, isSuper = false) {
     const recent = JSON.parse(localStorage.getItem('recentReactions') || '[]');
     localStorage.setItem('recentReactions', JSON.stringify([emoji, ...recent.filter((e) => e !== emoji)].slice(0, 12)));
-    const out = await B.api.post(`/api/messages/${m.id}/react`, { emoji });
+    const out = await B.api.post(`/api/messages/${m.id}/react`, { emoji, super: isSuper });
     B.store.handle({ type: 'message.updated', message: out });
+    if (isSuper) setTimeout(() => B.flair.burst(document.querySelector(`.reaction[data-mid="${m.id}"][data-emoji="${CSS.escape(emoji)}"]`), emoji), 50);
   },
 
   async edit(m, text) {

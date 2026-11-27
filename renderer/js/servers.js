@@ -237,8 +237,11 @@ B.servers = {
       }
       case 'channel.reaction': {
         if (ev.userId === B.store.me?.id) break;
-        S.applyReaction(ev.channelId, ev.messageId, ev.userId, ev.emoji, ev.added);
-        if (ev.channelId === S.activeChannel) S.renderMessages();
+        S.applyReaction(ev.channelId, ev.messageId, ev.userId, ev.emoji, ev.added, ev.super);
+        if (ev.channelId === S.activeChannel) {
+          S.renderMessages();
+          if (ev.super && ev.added) B.flair.burst(document.querySelector(`.reaction[data-mid="${ev.messageId}"][data-emoji="${CSS.escape(ev.emoji)}"]`), ev.emoji);
+        }
         break;
       }
       case 'channel.typing': {
@@ -268,15 +271,17 @@ B.servers = {
     }
   },
 
-  applyReaction(channelId, messageId, userId, emoji, added) {
+  applyReaction(channelId, messageId, userId, emoji, added, isSuper = false) {
     const m = (B.servers.messages.get(channelId) || []).find((x) => x.id === messageId);
     if (!m) return;
     let r = m.reactions.find((x) => x.emoji === emoji);
     if (added) {
-      if (!r) m.reactions.push((r = { emoji, userIds: [] }));
+      if (!r) m.reactions.push((r = { emoji, userIds: [], superIds: [] }));
       if (!r.userIds.includes(userId)) r.userIds.push(userId);
+      if (isSuper && !(r.superIds ||= []).includes(userId)) r.superIds.push(userId);
     } else if (r) {
       r.userIds = r.userIds.filter((u) => u !== userId);
+      r.superIds = (r.superIds || []).filter((u) => u !== userId);
       if (!r.userIds.length) m.reactions = m.reactions.filter((x) => x !== r);
     }
   },
@@ -354,12 +359,17 @@ B.servers = {
     S.changed();
   },
 
-  async react(m, emoji) {
-    const mine = m.reactions.find((r) => r.emoji === emoji)?.userIds.includes(B.store.me.id);
+  async react(m, emoji, isSuper = false) {
+    const r0 = m.reactions.find((r) => r.emoji === emoji);
+    const mine = r0?.userIds.includes(B.store.me.id);
+    // A super reaction on one you've already added upgrades it rather than removing it.
+    const remove = mine && !(isSuper && !r0.superIds?.includes(B.store.me.id));
     const path = `/api/channel-messages/${m.id}/reactions/${encodeURIComponent(emoji)}`;
-    if (mine) await B.api.del(path);
-    else await B.api.request('PUT', path, {});
-    B.servers.applyReaction(m.channelId, m.id, B.store.me.id, emoji, !mine);
+    if (remove) await B.api.del(path);
+    else await B.api.request('PUT', path + (isSuper ? '?super=1' : ''), {});
+    B.servers.applyReaction(m.channelId, m.id, B.store.me.id, emoji, !remove, isSuper);
+    const mine2 = !remove;
+    if (mine2 && isSuper) setTimeout(() => B.flair.burst(document.querySelector(`.reaction[data-mid="${m.id}"][data-emoji="${CSS.escape(emoji)}"]`), emoji), 50);
     if (!mine) {
       const recent = JSON.parse(localStorage.getItem('recentReactions') || '[]').filter((e) => e !== emoji);
       localStorage.setItem('recentReactions', JSON.stringify([emoji, ...recent].slice(0, 12)));
@@ -895,22 +905,25 @@ B.servers = {
     },
     B.h('div.gutter', grouped ? B.h('span.hover-time', B.clock(m.createdAt)) : B.h('span.clickable', {
       title: 'View profile', onclick: (e) => m.author?.id && B.profiles.open(s.id, m.author.id, e),
-    }, B.avatar(m.author?.displayName || '?', m.author?.avatar, 38))),
+    }, B.flair.decorate(B.avatar(m.author?.displayName || '?', m.author?.avatar, 38), m.author?.decoration))),
     B.h('div.body',
       m.replyTo ? B.h('div.reply-line', '↪ ', quoted ? B.h('b', S.shown(quoted.author)) : null, quoted ? ' ' + S.plain(quoted.body, s.id).slice(0, 120) : 'an older message') : null,
       grouped ? null : B.h('div.who',
-        B.h('span.author.clickable', { style: colour ? { color: colour } : undefined, onclick: (e) => m.author?.id && B.profiles.open(s.id, m.author.id, e) }, S.shown(m.author) || 'Deleted account'),
+        B.h('span.author.clickable', { onclick: (e) => m.author?.id && B.profiles.open(s.id, m.author.id, e) }, B.flair.name(S.shown(m.author) || 'Deleted account', m.author?.nameStyle, colour)),
         m.author?.bot ? B.h('span.bot-tag', 'BOT') : null,
         m.author?.id === s.ownerId ? B.h('span', { title: 'Owner' }, ' 👑') : null,
         B.h('span.time', B.clock(m.createdAt))),
       m.poll ? B.community.renderPoll(m) : m.body ? B.h('div.text', S.rich(m.body, s), m.editedAt ? B.h('span.edited', ' (edited)') : null) : null,
       (m.attachments || []).map((a) => (a.mime.startsWith('audio/')
         ? B.h('div.srv-voice', '🎤', B.h('audio', { controls: true, preload: 'metadata', src: B.api.mediaUrl(a.id) }))
+        : m.meta?.sticker
+        ? B.h('img.sticker-img', { src: B.api.mediaUrl(a.id), alt: 'Sticker' })
         : a.mime.startsWith('image/')
         ? B.h('img.media-img', { src: B.api.mediaUrl(a.id), alt: a.filename, onclick: () => B.ui.lightbox(B.api.mediaUrl(a.id)) })
         : B.h('a.file', { href: B.api.mediaUrl(a.id), target: '_blank' }, B.h('span.ico', '📎'), a.filename || 'file'))),
-      m.reactions?.length ? B.h('div.srv-reactions', m.reactions.map((r) => B.h('button.reaction' + (r.userIds.includes(me) ? '.me' : ''), {
-        onclick: () => S.react(m, r.emoji).catch((e) => B.toast(e.message)),
+      m.reactions?.length ? B.h('div.srv-reactions', m.reactions.map((r) => B.h('button.reaction' + (r.userIds.includes(me) ? '.me' : '') + (r.superIds?.length ? '.super' : ''), {
+        dataset: { mid: m.id, emoji: r.emoji },
+        onclick: (e) => S.react(m, r.emoji, e.shiftKey).catch((err) => B.toast(err.message)),
         title: B.cemoji.parse(r.emoji) ? `:${B.cemoji.parse(r.emoji).name}:` : r.emoji,
       }, B.cemoji.label(r.emoji, 18), ` ${r.userIds.length}`))) : null,
       m.failed ? B.h('div.fail-line', "Didn't send. ",
@@ -918,6 +931,7 @@ B.servers = {
         B.h('a', { href: '#', onclick: (e) => { e.preventDefault(); S.messages.set(c.id, (S.messages.get(c.id) || []).filter((x) => x !== m)); S.renderMessages(); } }, 'Delete')) : null),
     m.pending || m.failed ? null : B.h('div.hover-bar.srv-bar',
       B.h('button', { title: 'React', onclick: (e) => B.ui.emojiPopup(e.clientX - 380, e.clientY, (em) => S.react(m, em).catch((err) => B.toast(err.message)), { custom: true }) }, '😀'),
+      B.h('button', { title: 'Super reaction (it bursts!)', onclick: (e) => B.ui.emojiPopup(e.clientX - 380, e.clientY, (em) => S.react(m, em, true).catch((err) => B.toast(err.message)), { custom: true }) }, '✨'),
       has(c.permissions, P.SEND_MESSAGES) ? B.h('button', { title: 'Reply', onclick: () => S.reply(m) }, '↩') : null,
       B.h('button', { title: 'More', onclick: (e) => S.messageMenu(e.clientX - 200, e.clientY, s, c, m) }, '⋯')));
     return row;
@@ -1115,12 +1129,28 @@ B.servers = {
     S.pickerTab = tab;
     const gifsOn = B.store.serverInfo?.gifs !== false;
     const tabs = B.h('div.tabs', B.h('button.chip' + (tab === 'emoji' ? '.on' : ''), { onclick: () => S.showPickerTab('emoji') }, '😀 Emoji'),
-      gifsOn ? B.h('button.chip' + (tab === 'gifs' ? '.on' : ''), { onclick: () => S.showPickerTab('gifs') }, 'GIF') : null);
+      gifsOn ? B.h('button.chip' + (tab === 'gifs' ? '.on' : ''), { onclick: () => S.showPickerTab('gifs') }, 'GIF') : null,
+      B.h('button.chip' + (tab === 'stickers' ? '.on' : ''), { onclick: () => S.showPickerTab('stickers') }, '✨ Stickers'));
     const search = B.h('input.field', { placeholder: tab === 'gifs' ? 'Search GIFs' : 'Search emoji', style: { marginBottom: '8px' } });
     const grid = B.h('div.grid.' + tab);
     fill(pop, tabs, search, grid);
     const box = () => S.composerEl?.querySelector('textarea');
-    if (tab === 'emoji') {
+    if (tab === 'stickers') {
+      search.remove();
+      const st = B.store.stickers || [];
+      const c = S.channel(S.activeChannel);
+      if (!st.length) grid.replaceChildren(B.h('div.cat', 'No stickers yet. Make some in the Bants phone app.'));
+      else grid.replaceChildren(...st.map((x) => B.h('img', { src: B.api.mediaUrl(x.media), alt: 'Sticker', loading: 'lazy', onclick: async () => {
+        S.closePicker();
+        try {
+          const m = await B.api.post(`/api/channels/${c.id}/sticker`, { media: x.media, replyTo: S.replyTo?.id });
+          if (S.replyTo) { S.replyTo = null; S.renderComposer(); }
+          S.put(c.id, [m]);
+          S.renderMessages();
+        } catch (e) { B.toast(e.message); }
+      } })));
+      grid.className = 'grid stickers';
+    } else if (tab === 'emoji') {
       const draw = () => B.composer.emojiGrid(grid, search.value.trim().toLowerCase(), (e) => {
         const t = box();
         if (!t) return;
