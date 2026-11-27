@@ -78,7 +78,7 @@ input.field:focus, textarea.field:focus { box-shadow: var(--shadow-sm); }
 .sidebar { border-right: var(--chunk); display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
 .side-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px; }
 .side-head h1 { margin: 0; font-size: 28px; flex: 1; }
-.search { margin: 0 14px 10px; }
+input.field.search { margin: 0 14px 10px; width: auto; align-self: stretch; }
 .filters { display: flex; gap: 6px; padding: 0 14px 10px; }
 .chat-list { overflow-y: auto; flex: 1; padding: 4px 12px 16px; display: flex; flex-direction: column; gap: 10px; }
 .chat-row { display: flex; gap: 11px; align-items: center; padding: 10px 12px; cursor: pointer; transition: transform 0.07s ease, box-shadow 0.07s ease; }
