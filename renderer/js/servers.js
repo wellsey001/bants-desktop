@@ -93,6 +93,10 @@ B.servers = {
   member(serverId, userId) {
     return (B.servers.members.get(serverId) || []).find((m) => m.user.id === userId) || null;
   },
+  /** Someone's picture in a server: their server avatar if they've set one. */
+  avatarOf(m) {
+    return m?.serverProfile?.avatar || m?.user?.avatar || null;
+  },
   shown(a) {
     return a?.nickname || a?.displayName || a?.user?.displayName || 'Someone';
   },
@@ -185,7 +189,12 @@ B.servers = {
         if (s) s.memberCount = Math.max(0, s.memberCount - 1);
         break;
       }
+      case 'user.updated':
+        if (ev.user) for (const list of S.members.values()) for (const m of list) if (m.user.id === ev.user.id) Object.assign(m.user, ev.user);
+        if (S.activeChannel) S.renderMessages();
+        break;
       case 'server.presence':
+
         for (const list of S.members.values()) for (const m of list) if (m.user.id === ev.userId) m.online = ev.online;
         break;
       case 'channel.message': {
@@ -449,7 +458,7 @@ B.servers = {
     // Who's in the voice channel, under its name.
     return [row, c.voiceMembers.map((v) => {
       const m = S.member(s.id, v.id);
-      return B.h('div.vc-person', B.avatar(m?.user.displayName || '?', m?.user.avatar, 22), B.h('span', S.shown(m) || 'Someone'),
+      return B.h('div.vc-person', { onclick: (e) => { e.stopPropagation(); B.profiles.open(s.id, v.id, e); } }, B.avatar(m?.user.displayName || '?', S.avatarOf(m), 22), B.h('span', S.shown(m) || 'Someone'),
         v.screen ? B.h('span.live-badge', 'LIVE') : null,
         v.video ? B.h('span', { title: 'Camera on' }, '📷') : null,
         v.muted ? B.h('span', { title: 'Muted' }, '🔇') : null);
@@ -481,6 +490,7 @@ B.servers = {
     B.ui.menu(x, y, [
       has(p, P.CREATE_INVITE) ? ['🔗', 'Invite people', () => S.inviteDialog(s)] : null,
       ['👥', 'Members', () => S.membersDialog(s)],
+      ['🪪', 'Edit server profile', () => B.profiles.editServer(s)],
       has(p, P.MANAGE_CHANNELS) ? ['＋', 'New channel', () => S.channelDialog(s, null)] : null,
       has(p, P.MANAGE_SERVER) || has(p, P.MANAGE_ROLES) ? ['⚙️', 'Server settings', () => S.settingsDialog(s)] : null,
       ['✓', 'Mark as read', () => B.api.post(`/api/servers/${s.id}/read`).then((x) => { S.servers.set(x.id, x); S.changed(); }).catch((e) => B.toast(e.message))],
@@ -788,11 +798,13 @@ B.servers = {
     const row = B.h('div.srv-msg' + (grouped ? '.grouped' : '') + (pingsMe && m.author?.id !== me ? '.pinged' : '') + (m.pending ? '.pending' : '') + (m.failed ? '.failed' : ''), {
       oncontextmenu: (e) => { e.preventDefault(); S.messageMenu(e.clientX, e.clientY, s, c, m); },
     },
-    B.h('div.gutter', grouped ? B.h('span.hover-time', B.clock(m.createdAt)) : B.avatar(m.author?.displayName || '?', m.author?.avatar, 38)),
+    B.h('div.gutter', grouped ? B.h('span.hover-time', B.clock(m.createdAt)) : B.h('span.clickable', {
+      title: 'View profile', onclick: (e) => m.author && B.profiles.open(s.id, m.author.id, e),
+    }, B.avatar(m.author?.displayName || '?', m.author?.avatar, 38))),
     B.h('div.body',
       m.replyTo ? B.h('div.reply-line', '↪ ', quoted ? B.h('b', S.shown(quoted.author)) : null, quoted ? ' ' + S.plain(quoted.body, s.id).slice(0, 120) : 'an older message') : null,
       grouped ? null : B.h('div.who',
-        B.h('span.author', { style: colour ? { color: colour } : undefined }, S.shown(m.author) || 'Deleted account'),
+        B.h('span.author.clickable', { style: colour ? { color: colour } : undefined, onclick: (e) => m.author && B.profiles.open(s.id, m.author.id, e) }, S.shown(m.author) || 'Deleted account'),
         m.author?.id === s.ownerId ? B.h('span', { title: 'Owner' }, ' 👑') : null,
         B.h('span.time', B.clock(m.createdAt))),
       m.body ? B.h('div.text', S.rich(m.body, s), m.editedAt ? B.h('span.edited', ' (edited)') : null) : null,
@@ -1124,13 +1136,13 @@ B.servers = {
       list.replaceChildren(...sections.flatMap(([title, people]) => [
         B.h('div.cat', B.h('span.cat-name', `${title.toUpperCase()} — ${people.length}`)),
         ...people.map((m) => {
-          const av = B.avatar(m.user.displayName, m.user.avatar, 38);
+          const av = B.avatar(m.user.displayName, S.avatarOf(m), 38);
           if (m.online) av.append(B.h('div.dot'));
           const colour = S.nameColour(s.id, m.user.id);
-          return B.h('div.pick-row', { onclick: () => S.memberDialog(s, m) }, av,
+          return B.h('div.pick-row', { onclick: (e) => B.profiles.open(s.id, m.user.id, e) }, av,
             B.h('div', { style: { flex: 1 } },
               B.h('b', { style: colour ? { color: colour } : undefined }, S.shown(m)), m.user.id === s.ownerId ? ' 👑' : '', m.timeoutUntil ? ' ⏳' : '',
-              B.h('div', { style: { color: 'var(--muted)', fontSize: '12.5px' } }, '@' + m.user.username)));
+              B.h('div', { style: { color: 'var(--muted)', fontSize: '12.5px' } }, m.user.customStatus || m.user.statusEmoji ? `${m.user.statusEmoji || ''} ${m.user.customStatus || ''}`.trim() : '@' + m.user.username)));
         }),
       ]));
     } catch (e) { list.replaceChildren(B.h('div.system', e.message)); }

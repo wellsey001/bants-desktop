@@ -466,7 +466,9 @@ B.ui = {
     const boot = B.h('input', { type: 'checkbox', checked: !!startup, onchange: () => window.desktop?.loginItem(boot.checked) });
     const updateLine = B.h('span');
     B.ui.modal('Settings', B.h('div',
-      B.h('div.pick-row', B.avatar(s.me.displayName, s.me.avatar, 48), B.h('div', B.h('b', s.me.displayName), B.h('div', { style: { color: 'var(--muted)' } }, '@' + s.me.username + (s.me.friendCode ? ' · friend code ' + s.me.friendCode : '')))),
+      B.h('div.pick-row', { title: 'Edit your profile', onclick: () => B.profiles.editMain() }, B.avatar(s.me.displayName, s.me.avatar, 48),
+        B.h('div', { style: { flex: 1 } }, B.h('b', s.me.displayName), B.h('div', { style: { color: 'var(--muted)' } }, '@' + s.me.username + (s.me.friendCode ? ' · friend code ' + s.me.friendCode : ''))),
+        B.h('button.btn.white', { onclick: (e) => { e.stopPropagation(); B.profiles.editMain(); } }, 'Edit profile')),
       B.h('label.pick-row', notif, 'Show notifications'),
       B.h('label.pick-row', sounds, 'Play sounds'),
       B.h('label.pick-row', boot, 'Start Bants when Windows starts (in the tray)'),
