@@ -477,13 +477,13 @@ B.ui = {
         B.h('button.btn.white', { onclick: (e) => { e.stopPropagation(); B.profiles.editMain(); } }, 'Edit profile')),
       B.h('label.pick-row', notif, 'Show notifications'),
       B.h('label.pick-row', sounds, 'Play sounds'),
-      B.h('label.pick-row', boot, 'Start Bants when Windows starts (in the tray)'),
+      B.isWeb ? null : B.h('label.pick-row', boot, 'Start Bants when Windows starts (in the tray)'),
       B.looks.settingsSection(),
       B.h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', margin: '6px 0 10px' } },
         B.h('button.btn.white', { onclick: () => B.devices.openSettings() }, '🎙 Voice & video…'),
         B.h('button.btn.white', { onclick: () => B.cemoji.manage() }, '😎 Your emojis…')),
-      B.h('p', { style: { fontSize: '12.5px', color: 'var(--muted)' } }, `Bants for Windows ${version} · ${B.api.server.replace(/^https?:\/\//, '')}`),
-      B.h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+      B.h('p', { style: { fontSize: '12.5px', color: 'var(--muted)' } }, B.isWeb ? `Bants on the web · ${location.host}` : `Bants for Windows ${version} · ${B.api.server.replace(/^https?:\/\//, '')}`),
+      B.isWeb ? null : B.h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
         B.h('button.btn.white', { onclick: async () => {
           updateLine.textContent = 'Checking…';
           const v = await window.desktop?.checkUpdates();

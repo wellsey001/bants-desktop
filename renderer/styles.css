@@ -590,3 +590,31 @@ body[data-theme="forest"] { --bg: #EEF5E8; --card: #FFFFFF; --text: #14281D; --m
 body[data-theme="sunset"] { --bg: #FFF0E6; --card: #FFFFFF; --text: #2B1408; --muted: #7A5A49; --outline: #2B1408; --purple: #E8590C; --yellow: #FFB4A2; --pink: #C9184A; --their: #FFFFFF; --hover: rgba(43,20,8,.06); }
 body[data-theme="candy"] { --bg: #FFF0F7; --card: #FFFFFF; --text: #2A0F1F; --muted: #7D5A6E; --outline: #2A0F1F; --purple: #D6336C; --yellow: #B197FC; --pink: #FF8FAB; --their: #FFFFFF; --hover: rgba(42,15,31,.06); }
 body[data-theme="mono"] { --bg: #F4F4F4; --card: #FFFFFF; --text: #111; --muted: #666; --outline: #111; --purple: #222; --yellow: #BBBBBB; --pink: #555; --green: #333; --their: #FFFFFF; --hover: rgba(0,0,0,.06); }
+
+/* ---- Web version on phones: one pane at a time ---- */
+.web-back { display: none; }
+@media (max-width: 760px) {
+  html, body { overscroll-behavior: none; }
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  .shell { grid-template-columns: minmax(0, 1fr) !important; }
+  .sidebar { border-right: none; }
+  body.in-chat .sidebar { display: none; }
+  body:not(.in-chat) .main { display: none; }
+  .web-back { display: inline-flex; margin-right: -4px; font-size: 22px; }
+  .chat-head { padding: 8px 10px; gap: 8px; }
+  .chat-head .icon-btn { width: 36px; height: 36px; }
+  .composer { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .voice-layout { flex-direction: column; }
+  .voice-layout .stage { flex: 1 1 55%; min-height: 200px; }
+  .voice-chat { width: auto !important; min-width: 0; flex: 1 1 45%; border-top: var(--chunk); }
+  .voice-layout > .vsplit { display: none; }
+  .modal { width: calc(100vw - 20px); max-height: 88vh; }
+  .modal.wide { width: calc(100vw - 20px); }
+  .login .card { width: calc(100vw - 32px); }
+  input, textarea, select { font-size: 16px; } /* stops iPhones zooming into fields */
+  .vc-btn > span:last-child:not(:first-child) { display: none; }
+  body.in-chat .voice-panel { display: none; }
+  .voice-panel { left: 10px !important; right: 10px !important; bottom: max(10px, env(safe-area-inset-bottom)) !important; width: auto !important; }
+  .composer .row-in { gap: 6px; }
+  .composer .row-in > .icon-btn { width: 40px; height: 40px; flex: none; }
+}

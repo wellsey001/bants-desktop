@@ -49,6 +49,7 @@ B.app = {
   async enter() {
     await B.store.boot();
     B.ui.mount();
+    B.web.ready();
     B.realtime.on((ev) => B.store.handle(ev));
     B.realtime.start();
     window.desktop?.onOpenChat((tag) => tag && B.ui.openChat(Number(tag)));
@@ -62,8 +63,8 @@ B.app = {
     const pass = B.h('input.field', { placeholder: 'Password', type: 'password', autocomplete: 'current-password' });
     const err = B.h('div.err', error);
     const btn = B.h('button.btn', 'Sign in');
-    const serverLine = B.h('div.server', { title: 'Change server' }, 'Server: ' + server.replace(/^https?:\/\//, ''));
-    serverLine.onclick = () => {
+    const serverLine = B.isWeb ? null : B.h('div.server', { title: 'Change server' }, 'Server: ' + server.replace(/^https?:\/\//, ''));
+    if (serverLine) serverLine.onclick = () => {
       const v = prompt('Bants server address', server);
       if (v) {
         server = B.api.normalise(v);
@@ -77,7 +78,7 @@ B.app = {
       err.textContent = '';
       try {
         B.api.server = server;
-        const r = await B.api.post('/api/auth/login', { username: user.value.trim(), password: pass.value, deviceName: 'Windows PC' });
+        const r = await B.api.post('/api/auth/login', { username: user.value.trim(), password: pass.value, deviceName: B.isWeb ? 'Web browser' : 'Windows PC' });
         B.api.token = r.token;
         await B.app.enter();
       } catch (e) {
@@ -94,8 +95,46 @@ B.app = {
       B.h('h1.brico', 'Bants'),
       B.h('p', 'Sign in with your Bants account'),
       user, pass, err, btn, serverLine,
-      B.h('p', { style: { fontSize: '12px', marginTop: '12px' } }, 'No account? Make one in the Bants phone app first.'))));
+      B.isWeb
+        ? B.h('p', { style: { fontSize: '13px', marginTop: '12px' } }, 'No account? ', B.h('a', { href: '#', onclick: (e) => { e.preventDefault(); B.app.register(); } }, 'Make one'))
+        : B.h('p', { style: { fontSize: '12px', marginTop: '12px' } }, 'No account? Make one in the Bants phone app first.'))));
     setTimeout(() => user.focus(), 0);
+  },
+
+  /** Making an account (the web version, since there's no phone app on iPhones). */
+  async register() {
+    let mode = 'open';
+    try { mode = (await B.api.get('/api/server')).registration || 'open'; } catch {}
+    const name = B.h('input.field', { placeholder: 'Your name (what friends see)', autocomplete: 'name', maxLength: 50 });
+    const user = B.h('input.field', { placeholder: 'Username', autocomplete: 'username', maxLength: 24 });
+    const pass = B.h('input.field', { placeholder: 'Password (8+ characters)', type: 'password', autocomplete: 'new-password' });
+    const code = mode === 'invite' ? B.h('input.field', { placeholder: 'Sign-up code from whoever runs this server' }) : null;
+    const err = B.h('div.err', mode === 'closed' ? 'This server isn’t taking new accounts right now.' : '');
+    const btn = B.h('button.btn', 'Make my account');
+    const go = async () => {
+      if (!user.value.trim() || !pass.value) return (err.textContent = 'Pick a username and password');
+      btn.disabled = true;
+      err.textContent = '';
+      try {
+        const r = await B.api.post('/api/auth/register', {
+          username: user.value.trim(), password: pass.value, displayName: name.value.trim() || user.value.trim(),
+          inviteCode: code?.value.trim() || undefined, deviceName: 'Web browser',
+        });
+        B.api.token = r.token;
+        await B.app.enter();
+      } catch (e) {
+        err.textContent = e.message;
+        btn.disabled = false;
+      }
+    };
+    btn.onclick = go;
+    pass.addEventListener('keydown', (e) => e.key === 'Enter' && go());
+    B.$('#app').replaceChildren(B.h('div.login', B.h('div.card.chunky',
+      B.h('img', { src: 'img/logo.png', alt: 'Bants' }),
+      B.h('h1.brico', 'Join Bants'),
+      name, user, pass, code, err, btn,
+      B.h('p', { style: { fontSize: '13px', marginTop: '12px' } }, 'Got one already? ', B.h('a', { href: '#', onclick: (e) => { e.preventDefault(); B.app.login(); } }, 'Sign in')))));
+    setTimeout(() => name.focus(), 0);
   },
 
   async signOut() {

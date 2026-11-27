@@ -1273,9 +1273,10 @@ B.servers = {
     setTimeout(() => name.focus(), 0);
   },
 
-  joinDialog() {
+  joinDialog(prefill = '') {
     const S = B.servers;
-    const code = B.h('input.field', { placeholder: 'Invite link or code' });
+    const code = B.h('input.field', { placeholder: 'Invite link or code', value: prefill });
+    if (prefill) setTimeout(() => code.oninput?.(), 0);
     const preview = B.h('div', { style: { minHeight: '22px', marginTop: '8px', color: 'var(--muted)' } });
     const clean = () => code.value.trim().replace(/\/+$/, '').split('/').pop().split('=').pop();
     let t;

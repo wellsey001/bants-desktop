@@ -1,6 +1,7 @@
 // Talking to your Bants server over HTTPS.
 B.api = {
   get server() {
+    if (B.isWeb) return location.origin; // the web version always talks to the server it came from
     return localStorage.getItem('server') || 'https://bants.kanji-avalanche.xyz';
   },
   set server(v) {

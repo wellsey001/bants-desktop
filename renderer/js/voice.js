@@ -150,15 +150,19 @@ Object.assign(B.calls, {
 
   /** Discord-style picker: screens and windows with previews, then quality and sound. */
   async screenPicker() {
-    if (!window.desktop?.screenSources) return B.toast('Screen sharing needs the Bants app for Windows');
+    // In a browser, the browser shows its own "what do you want to share?" picker after Go live.
+    const browserPick = !window.desktop?.screenSources;
+    if (browserPick && !navigator.mediaDevices?.getDisplayMedia) return B.toast("This browser can't share its screen (phones usually can't)");
     let sources = [];
-    try {
-      sources = await window.desktop.screenSources();
-    } catch {
-      return B.toast("Couldn't list your screens");
+    if (!browserPick) {
+      try {
+        sources = await window.desktop.screenSources();
+      } catch {
+        return B.toast("Couldn't list your screens");
+      }
     }
     const prefs = B.devices.prefs;
-    let picked = sources.find((s) => s.screen)?.id || sources[0]?.id;
+    let picked = browserPick ? 'browser' : sources.find((s) => s.screen)?.id || sources[0]?.id;
     let res = prefs.screenRes;
     let fps = prefs.screenFps;
     const grid = B.h('div.screen-grid');
@@ -185,10 +189,10 @@ Object.assign(B.calls, {
     draw();
     const sound = B.h('input', { type: 'checkbox', checked: prefs.screenAudio });
     B.ui.modal('Share your screen', B.h('div.screen-pick',
-      sources.length ? grid : B.h('div.system', 'Nothing to share.'),
+      browserPick ? B.h('div.hint', 'Your browser asks what to share after you press Go live.') : sources.length ? grid : B.h('div.system', 'Nothing to share.'),
       B.h('label', 'Resolution'), resRow,
       B.h('label', 'Frame rate'), fpsRow, note,
-      B.h('label.pick-row', sound, 'Share sound too (what your PC is playing)')), [
+      B.h('label.pick-row', sound, browserPick ? 'Share sound too (if your browser allows it)' : 'Share sound too (what your PC is playing)')), [
       ['Cancel', 'white', null],
       ['Go live', '', async () => {
         if (!picked) return false;
@@ -203,7 +207,7 @@ Object.assign(B.calls, {
     const [w, h] = SCREEN_RES[quality.res] || SCREEN_RES[1080];
     let stream;
     try {
-      await window.desktop.chooseScreen({ id: sourceId, audio });
+      if (window.desktop?.chooseScreen) await window.desktop.chooseScreen({ id: sourceId, audio });
       stream = await navigator.mediaDevices.getDisplayMedia({
         video: { width: { max: w }, height: { max: h }, frameRate: { ideal: quality.fps, max: quality.fps } },
         audio,

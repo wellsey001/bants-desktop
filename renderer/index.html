@@ -2,6 +2,14 @@
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#FFD23F">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Bants">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="img/icon.png">
+  <link rel="apple-touch-icon" href="img/icon.png">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https: http:; media-src 'self' blob: https: http:; connect-src https: wss: http: ws:">
   <title>Bants</title>
   <link rel="stylesheet" href="styles.css">
@@ -9,6 +17,7 @@
 <body>
   <div id="app"></div>
   <script src="js/util.js"></script>
+  <script src="js/web.js"></script>
   <script src="js/api.js"></script>
   <script src="js/store.js"></script>
   <script src="js/emoji.js"></script>

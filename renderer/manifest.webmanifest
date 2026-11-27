@@ -1,0 +1,14 @@
+{
+  "name": "Bants",
+  "short_name": "Bants",
+  "description": "Chats, servers and calls with your mates.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FFD23F",
+  "theme_color": "#FFD23F",
+  "icons": [
+    { "src": "img/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "img/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
