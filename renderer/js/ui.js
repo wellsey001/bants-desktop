@@ -33,6 +33,7 @@ B.ui = {
     B.speaking.start();
     B.ptt.init();
     B.community.init();
+    B.vx.init();
     B.ui.applyMode();
 
     B.store.on((what, id) => {

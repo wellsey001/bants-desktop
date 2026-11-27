@@ -35,6 +35,7 @@ B.voiceButtons = (compact) => {
     btn(cam ? '.active' : '', cam ? 'Turn camera off' : 'Turn camera on', cam ? 'cam' : 'camOff', () => B.calls.toggleVoiceCamera()),
     btn((live ? '.live' : '') + (compact ? '' : '.wide'), live ? 'Stop sharing' : 'Share your screen', live ? 'screenOff' : 'screen',
       () => (live ? B.calls.stopScreen() : B.calls.screenPicker()), live ? 'Stop sharing' : 'Share screen'),
+    B.h('button.vc-btn', { title: 'Soundboard', onclick: (e) => B.vx.board(e.currentTarget) }, B.h('span', { style: { fontSize: compact ? '15px' : '18px' } }, '🔊'), !compact ? B.h('span', 'Sounds') : null),
     compact ? btn('', 'Open the voice channel', 'expand', () => B.servers?.showVoice?.(st.voice)) : null,
     btn('.danger', 'Leave voice', 'leave', () => B.calls.hangUp()),
   ];

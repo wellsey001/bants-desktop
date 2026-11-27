@@ -279,6 +279,9 @@ B.devices = {
       B.h('label', 'Camera'), camera, preview, camNote,
       B.h('label', 'Camera quality in voice channels'), camQuality,
       B.h('label', 'Video format'), codecRow, codecHelp,
+      B.h('label', 'Camera background (voice channels)'), B.bgfx.settingsRow(),
+      B.h('div.hint', 'Blur or a picture behind you. Worked out on your PC; the first time it downloads a small model.'),
+      B.h('label', 'Your voice channel sounds'), B.vx.soundSetting('joinSound', 'When you join'), B.vx.soundSetting('leaveSound', 'When you leave'),
       B.h('div.hint', "Screen share quality is picked each time you go live.")), [
       ['Cancel', 'white', () => { stopTest(); camStream?.getTracks().forEach((t) => t.stop()); }],
       ['Save', '', async () => {

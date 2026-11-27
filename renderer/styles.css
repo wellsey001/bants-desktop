@@ -544,3 +544,23 @@ body.ptt-held .vc-btn:first-child { box-shadow: 0 0 0 3px #2ECC71; }
 .flair-pair input[type=color] { width: 34px; height: 28px; border: none; background: none; padding: 0; }
 .profile-edit .pe-fields { max-height: 66vh; overflow-y: auto; padding-right: 6px; }
 .profile-edit .pe-preview { align-self: flex-start; position: sticky; top: 0; }
+
+/* ───────── soundboard, stage, backgrounds ───────── */
+.soundboard { width: 340px; padding: 12px; max-height: 420px; overflow-y: auto; }
+.sb-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.sb-head a { color: var(--purple); font-weight: 800; text-decoration: none; }
+.sb-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 8px; }
+.sb-sound { display: flex; border-radius: 10px; border: 2px solid var(--line, #111); overflow: hidden; background: var(--card); }
+.sb-play { flex: 1; display: flex; align-items: center; gap: 6px; padding: 7px 8px; border: none; background: transparent; color: inherit; font: inherit; font-weight: 800; cursor: pointer; text-align: left; min-width: 0; }
+.sb-play:hover { background: var(--hover); }
+.sb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-emoji { font-size: 18px; }
+.sb-star { border: none; background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; padding: 0 8px; }
+.sb-star.on { color: #FFD23F; }
+.sound-flash { position: fixed; bottom: 110px; left: 50%; transform: translateX(-50%); z-index: 9999; background: var(--card); border: 2px solid var(--line, #111); border-radius: 14px; padding: 8px 14px; font-weight: 800; box-shadow: var(--shadow-sm); animation: flashIn 2.6s ease forwards; pointer-events: none; }
+@keyframes flashIn { 0% { opacity: 0; transform: translate(-50%, 10px); } 10%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
+.stage-audience { padding: 4px 8px; }
+.tface { position: relative; }
+.tface .hand { position: absolute; right: -4px; top: -6px; font-size: 16px; }
+.bg-thumb { height: 40px; border-radius: 8px; border: 2px solid var(--line, #111); }
+.stage-controls .vc-btn span { white-space: nowrap; }

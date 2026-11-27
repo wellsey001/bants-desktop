@@ -450,7 +450,7 @@ B.servers = {
 
   channelRow(s, c) {
     const S = B.servers;
-    const icon = c.type === 'voice' ? '🔊' : c.type === 'announcement' ? '📣' : c.type === 'forum' ? '💬' : '#';
+    const icon = c.type === 'voice' ? (c.stage ? '🎙' : '🔊') : c.type === 'announcement' ? '📣' : c.type === 'forum' ? '💬' : '#';
     const unread = c.unread || c.mentionCount;
     const inVoice = c.type === 'voice' && B.calls.state?.voice === c.id;
     const row = B.h('div.ch-row' + (c.id === S.activeChannel || inVoice ? '.active' : '') + (unread ? '.unread' : ''), {
@@ -750,11 +750,17 @@ B.servers = {
       const f = flags.get(person.id) || {};
       if (f.screen && p) entries.push({ key: `s${person.id}`, name: `${S.shown(S.member(c.serverId, person.id)) || person.displayName}'s screen`, screen: true, stream: p.screen });
     }
-    entries.push({ key: 'me', name: S.shown(S.member(c.serverId, me.id)) || me.displayName, user: me, stream: B.calls.camStream, video: myFlags.video, muted: myFlags.muted, mine: true });
+    const audience = [];
+    const myStage = flags.get(me.id) || {};
+    if (!c.stage || myStage.speaker) entries.push({ key: 'me', name: S.shown(S.member(c.serverId, me.id)) || me.displayName, user: me, stream: B.calls.camStream, video: myFlags.video, muted: myFlags.muted, mine: true });
+    else audience.push({ user: me, name: S.shown(S.member(c.serverId, me.id)) || me.displayName, hand: !!myStage.hand, mine: true });
     for (const person of st.participants.values()) {
       const p = B.calls.peers.get(person.id);
       const f = flags.get(person.id) || {};
-      entries.push({ key: `u${person.id}`, name: S.shown(S.member(c.serverId, person.id)) || person.displayName, user: person, stream: p?.cam, video: !!f.video, muted: !!f.muted });
+      const nm = S.shown(S.member(c.serverId, person.id)) || person.displayName;
+      // Stage: speakers on stage, everyone else in the audience.
+      if (c.stage && !f.speaker) { audience.push({ user: person, name: nm, hand: !!f.hand }); continue; }
+      entries.push({ key: `u${person.id}`, name: nm, user: person, stream: p?.cam, video: !!f.video, muted: !!f.muted });
     }
     if (S.focus && !entries.some((e) => e.key === S.focus)) S.focus = null;
     // Someone goes live and nothing's focused: show their screen big, like Discord.
@@ -770,7 +776,14 @@ B.servers = {
       const showVideo = e.screen || (e.video && e.stream?.getVideoTracks().length);
       t.el.className = 'vtile' + (e.screen ? ' screen' : '') + (S.focus === e.key ? ' focused' : '') + (e.mine && !e.screen ? ' mine' : '');
       if (!e.screen && e.user) t.el.dataset.speak = e.user.id; else delete t.el.dataset.speak;
-      t.el.oncontextmenu = !e.screen && !e.mine && e.user ? (ev) => { ev.preventDefault(); B.calls.volumePopup(e.user.id, e.name, ev.clientX, ev.clientY); } : null;
+      t.el.oncontextmenu = !e.screen && e.user ? (ev) => {
+        ev.preventDefault();
+        if (c.stage && B.vx.isMod(c)) return B.ui.menu(ev.clientX, ev.clientY, [
+          !e.mine ? ['🔊', 'Volume…', () => B.calls.volumePopup(e.user.id, e.name, ev.clientX, ev.clientY)] : null,
+          ['⬇️', 'Move to audience', () => B.vx.speaker(e.user.id, false)],
+        ]);
+        if (!e.mine) B.calls.volumePopup(e.user.id, e.name, ev.clientX, ev.clientY);
+      } : null;
       if (showVideo) {
         if (t.v.srcObject !== e.stream) t.v.srcObject = e.stream;
         if (t.v.paused) t.v.play().catch(() => {});
@@ -791,6 +804,19 @@ B.servers = {
     const focused = shown.find((e) => e.key === S.focus);
     const rest = shown.filter((e) => e !== focused);
     const cols = rest.length <= 1 ? 1 : rest.length <= 4 ? 2 : 3;
+    const stageBits = c.stage ? B.h('div.stage-audience',
+      B.h('div.cat', `AUDIENCE — ${audience.length}`),
+      B.h('div.theatre-faces', audience.map((a) => B.h('div.tface', {
+        dataset: { speak: a.user.id }, title: a.name + (a.hand ? ' ✋ wants to speak' : ''),
+        oncontextmenu: (ev) => {
+          ev.preventDefault();
+          if (B.vx.isMod(c) && !a.mine) B.ui.menu(ev.clientX, ev.clientY, [['🎙', 'Invite to speak', () => B.vx.speaker(a.user.id, true)], ['🔊', 'Volume…', () => B.calls.volumePopup(a.user.id, a.name, ev.clientX, ev.clientY)]]);
+        },
+      }, B.avatar(a.user.displayName || a.name, a.user.avatar, 40), a.hand ? B.h('span.hand', '✋') : null)))) : null;
+    const stageBtns = c.stage ? (myStage.speaker
+      ? B.h('button.vc-btn', { onclick: () => B.vx.speaker(me.id, false) }, B.h('span', '⬇️'), B.h('span', 'Leave the stage'))
+      : B.h('button.vc-btn' + (myStage.hand ? '.active' : ''), { onclick: () => B.vx.hand(!myStage.hand) }, B.h('span', '✋'), B.h('span', myStage.hand ? 'Lower hand' : 'Raise hand'))) : null;
+    const hands = c.stage && B.vx.isMod(c) ? audience.filter((a) => a.hand) : [];
     const faces = S.theatre ? B.h('div.theatre-faces', entries.filter((e) => !e.screen).map((e) => B.h('div.tface', {
       dataset: { speak: e.user?.id }, title: e.name,
       oncontextmenu: !e.mine && e.user ? (ev) => { ev.preventDefault(); B.calls.volumePopup(e.user.id, e.name, ev.clientX, ev.clientY); } : null,
@@ -799,12 +825,14 @@ B.servers = {
       title: S.theatre ? 'Leave theatre mode' : 'Theatre mode: just the stream',
       onclick: () => { S.theatre = !S.theatre; S.renderStage(); },
     }, B.h('span', '🎭'), B.h('span', S.theatre ? 'Exit theatre' : 'Theatre')) : null;
-    const controls = B.h('div.stage-controls', B.voiceButtons(false), theatreBtn,
+    const controls = B.h('div.stage-controls', B.voiceButtons(false), theatreBtn, stageBtns,
+      hands.length ? B.h('button.vc-btn.active', { onclick: () => hands.forEach((a) => B.vx.speaker(a.user.id, true)) }, B.h('span', '✋'), B.h('span', `Invite ${hands.length} to speak`)) : null,
       B.calls.screenStream && B.calls.screenQuality ? B.h('span.stage-q', `${B.calls.screenQuality.res === 'source' ? 'Source' : B.calls.screenQuality.res + 'p'} · ${B.calls.screenQuality.fps} fps`) : null);
     fill(el,
       focused ? B.h('div.stage-focus', tile(focused)) : null,
       rest.length ? B.h('div.stage-grid' + (focused ? '.strip' : ''), { style: focused ? undefined : { gridTemplateColumns: `repeat(${cols}, 1fr)` } }, rest.map(tile)) : null,
       faces,
+      stageBits,
       controls,
     );
     B.speaking.paint();
@@ -1291,7 +1319,7 @@ B.servers = {
     const name = B.h('input.field', { placeholder: 'memes', maxLength: 100 });
     const priv = B.h('input', { type: 'checkbox' });
     const types = B.h('div.filters', { style: { padding: 0 } });
-    const drawTypes = () => types.replaceChildren(...[['text', '# Text'], ['voice', '🔊 Voice'], ['announcement', '📣 News'], ['forum', '💬 Forum'], ...(parentId ? [] : [['category', '📁 Category']])]
+    const drawTypes = () => types.replaceChildren(...[['text', '# Text'], ['voice', '🔊 Voice'], ['stage', '🎙 Stage'], ['announcement', '📣 News'], ['forum', '💬 Forum'], ...(parentId ? [] : [['category', '📁 Category']])]
       .map(([k, label]) => B.h('button.chip' + (type === k ? '.on' : ''), { onclick: () => { type = k; drawTypes(); } }, label)));
     drawTypes();
     const parent = s.channels.find((c) => c.id === parentId);
@@ -1317,14 +1345,16 @@ B.servers = {
     const topic = B.h('textarea.field', { rows: 2, maxLength: 1024 }, c.topic || '');
     const slow = B.h('select.field', [[0, 'Off'], [5, '5 seconds'], [30, '30 seconds'], [60, '1 minute'], [300, '5 minutes']].map(([v, l]) => B.h('option', { value: v, selected: c.slowmode === v }, l)));
     const textLike = c.type === 'text' || c.type === 'announcement';
+    const bitrate = B.h('select.field', [[32, '32 kbps (data saver)'], [64, '64 kbps (normal)'], [96, '96 kbps (clear)'], [128, '128 kbps (crisp)'], [256, '256 kbps (studio)']].map(([v, l]) => B.h('option', { value: v, selected: (c.bitrate || 64) === v }, l)));
     B.ui.modal(c.type === 'category' ? 'Edit category' : 'Edit channel', B.h('div', B.h('label', 'Name'), name,
       textLike || c.type === 'forum' ? [B.h('label', c.type === 'forum' ? 'Guidelines' : 'Topic'), topic] : null,
+      c.type === 'voice' ? [B.h('label', 'Voice quality'), bitrate, B.h('div.hint', 'Higher sounds better but uses more data for everyone in the channel.')] : null,
       textLike ? [B.h('label', 'Slowmode'), slow,
         B.h('button.btn.white', { style: { marginTop: '10px' }, onclick: () => B.community.webhooksDialog(c) }, '🤖 Webhooks…')] : null), [
       ['Cancel', 'white', null],
       ['Save', '', async () => {
         try {
-          await B.api.patch(`/api/channels/${c.id}`, { name: name.value, topic: topic.value, slowmode: Number(slow.value) });
+          await B.api.patch(`/api/channels/${c.id}`, { name: name.value, topic: topic.value, slowmode: Number(slow.value), ...(c.type === 'voice' ? { bitrate: Number(bitrate.value) } : {}) });
           const fresh = await B.api.get(`/api/servers/${c.serverId}`);
           S.servers.set(fresh.id, fresh);
           S.changed();

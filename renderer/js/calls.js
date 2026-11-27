@@ -143,6 +143,9 @@ B.calls = {
         st.callId = callId;
         for (const p of ev.participants || []) st.participants.set(p.id, p);
         if (st.voice) {
+          st.bitrate = ev.bitrate || 64;
+          st.stage = !!ev.stage;
+          B.ptt?.apply();
           // A voice channel with nobody else in it is still "connected": you're just early.
           st.status = st.participants.size ? 'connecting' : 'active';
           st.answeredAt = st.answeredAt || Date.now();
