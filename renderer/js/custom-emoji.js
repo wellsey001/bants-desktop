@@ -3,7 +3,13 @@
 B.cemoji = {
   mine: [],
   max: 50,
-  byId: new Map(),
+  byId: (() => {
+    // Lookups also check every server you're in, so server emojis always draw.
+    const m = new Map();
+    m.get = (id) => B.cemoji.find(id);
+    m.has = (id) => !!B.cemoji.find(id);
+    return m;
+  })(),
   TOKEN: /<(a?):([A-Za-z0-9_]{2,32}):(\d{1,12})>/g,
 
   init() {
@@ -32,6 +38,17 @@ B.cemoji = {
     for (const e of list || []) B.cemoji.byId.set(e.id, e);
   },
 
+  /** Any emoji we know: yours, ones seen in messages, or one of your servers'. */
+  find(id) {
+    const hit = Map.prototype.get.call(B.cemoji.byId, id);
+    if (hit) return hit;
+    for (const s of B.servers?.servers?.values() || []) {
+      const e = s.emojis?.find((x) => x.id === id);
+      if (e) return e;
+    }
+    return undefined;
+  },
+
   token: (e) => `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>`,
 
   /** A custom emoji as a picture, or null if the text isn't one. */
@@ -56,10 +73,12 @@ B.cemoji = {
   plain: (text) => String(text || '').replace(B.cemoji.TOKEN, (_, a, name) => `:${name}:`),
 
   /** Typing :name: for one of your own turns it into the real thing when you send. */
-  expand(text) {
+  expand(text, serverId = null) {
     const C = B.cemoji;
-    if (!C.mine.length || !text.includes(':')) return text;
-    const byName = new Map(C.mine.map((e) => [e.name.toLowerCase(), e]));
+    const server = serverId ? B.servers.servers.get(serverId)?.emojis || [] : [];
+    if ((!C.mine.length && !server.length) || !text.includes(':')) return text;
+    // The server's own emojis first, then yours.
+    const byName = new Map([...C.mine, ...server].map((e) => [e.name.toLowerCase(), e]));
     // Leave existing <:name:id> tokens alone.
     return text.replace(/(<a?)?:([A-Za-z0-9_]{2,32}):(\d{1,12}>)?/g, (all, pre, name, post) => {
       if (pre || post) return all;

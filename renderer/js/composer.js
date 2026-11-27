@@ -243,7 +243,7 @@ B.composer = {
     const cbtn = (ce) => B.h('button.custom', { title: `:${ce.name}:`, dataset: { e: B.cemoji.token(ce) }, onclick: () => onPick(B.cemoji.token(ce)) }, B.cemoji.img(ce, 26));
     const mine = custom ? B.cemoji.mine : [];
     if (query) {
-      for (const ce of mine) if (ce.name.toLowerCase().includes(query)) cells.push(cbtn(ce));
+      for (const ce of [...(custom ? B.community?.serverEmojis() || [] : []), ...mine]) if (ce.name.toLowerCase().includes(query)) cells.push(cbtn(ce));
       for (const [, items] of B.EMOJI) for (const it of items) if (it[1].includes(query)) cells.push(btn(it));
       if (!cells.length) cells.push(B.h('div.cat', 'Nothing found'));
     } else {
@@ -251,10 +251,15 @@ B.composer = {
       const recentCells = recent.map((e) => {
         const t = B.cemoji.parse(e);
         if (!t) return btn([e, '']);
-        const ce = mine.find((x) => x.id === t.id);
+        const ce = mine.find((x) => x.id === t.id) || (custom ? B.community?.serverEmojis() || [] : []).find((x) => x.id === t.id);
         return ce ? cbtn(ce) : null;
       }).filter(Boolean);
       if (recentCells.length) cells.push(B.h('div.cat', 'RECENT'), ...recentCells);
+      const server = custom ? B.community?.serverEmojis() || [] : [];
+      if (server.length) {
+        cells.push(B.h('div.cat', 'THIS SERVER'));
+        server.forEach((ce) => cells.push(cbtn(ce)));
+      }
       if (custom) {
         cells.push(B.h('div.cat.with-link', 'YOUR EMOJIS', B.h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); B.ui.closeMenu?.(); B.composer.closePicker?.(); B.servers.closePicker?.(); B.cemoji.manage(); } }, mine.length ? 'Manage' : '＋ Add some')));
         mine.forEach((ce) => cells.push(cbtn(ce)));

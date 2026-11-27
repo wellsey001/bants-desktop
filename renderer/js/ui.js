@@ -32,6 +32,7 @@ B.ui = {
     B.cemoji.init();
     B.speaking.start();
     B.ptt.init();
+    B.community.init();
     B.ui.applyMode();
 
     B.store.on((what, id) => {

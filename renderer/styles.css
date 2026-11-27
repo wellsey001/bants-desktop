@@ -451,3 +451,40 @@ img.cemoji { display: inline-block; vertical-align: -5px; object-fit: contain; }
 .theatre-faces { display: flex; gap: 10px; justify-content: center; padding: 8px 0; flex-wrap: wrap; }
 .tface { border-radius: 50%; padding: 2px; }
 body.ptt-held .vc-btn:first-child { box-shadow: 0 0 0 3px #2ECC71; }
+
+/* ───────── polls, events, forums, rules, webhooks ───────── */
+.poll { margin: 6px 0; padding: 12px; border-radius: 14px; background: var(--card); max-width: 460px; display: flex; flex-direction: column; gap: 6px; }
+.poll-q { font-weight: 900; font-size: 15px; }
+.poll-opt { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 2px solid var(--line, #111); background: transparent; color: inherit; cursor: pointer; overflow: hidden; text-align: left; font: inherit; }
+.poll-opt.mine { border-color: var(--purple); }
+.poll-opt.closed { cursor: default; }
+.poll-bar { position: absolute; inset: 0 auto 0 0; background: rgba(91, 75, 255, .22); transition: width .3s; }
+.poll-opt.mine .poll-bar { background: rgba(91, 75, 255, .4); }
+.poll-label { position: relative; flex: 1; font-weight: 700; }
+.poll-n { position: relative; font-weight: 900; }
+.poll-foot { font-size: 12px; color: var(--muted); }
+.poll-opts { display: flex; flex-direction: column; gap: 6px; }
+.events { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; padding: 2px 4px 6px 2px; }
+.event { padding: 12px 14px; border-radius: 14px; background: var(--card); display: flex; flex-direction: column; gap: 4px; }
+.event-when { font-size: 12px; font-weight: 900; color: var(--purple); }
+.event-title { font-size: 18px; font-weight: 900; }
+.event-desc, .event-where { color: var(--muted); }
+.event-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.forum { flex: 1; overflow-y: auto; padding: 16px 20px; }
+.forum-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.forum-top h2 { margin: 0; }
+.forum-list { display: flex; flex-direction: column; gap: 10px; }
+.forum-post { display: flex; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--card); cursor: pointer; }
+.forum-post:hover { transform: translate(-1px, -1px); }
+.fp-main { flex: 1; min-width: 0; }
+.fp-title { font-weight: 900; font-size: 16px; }
+.fp-tag { margin-left: 6px; font-size: 11px; background: var(--muted); color: #fff; border-radius: 6px; padding: 1px 6px; }
+.fp-body { color: var(--muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.fp-foot { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.fp-img { width: 84px; height: 84px; object-fit: cover; border-radius: 10px; }
+.rules-text { white-space: pre-wrap; padding: 12px 14px; border-radius: 14px; background: var(--card); max-height: 45vh; overflow-y: auto; }
+.rules-gate p { margin: 0 0 8px; font-size: 15px; }
+.bot-tag { margin-left: 6px; font-size: 10px; font-weight: 900; background: var(--purple); color: #fff; border-radius: 5px; padding: 1px 5px; vertical-align: 2px; }
+.hook { padding: 10px 12px; border-radius: 12px; background: var(--card); margin-bottom: 8px; }
+.hook-top { display: flex; align-items: center; gap: 8px; }
+.hook-url { display: block; margin-top: 6px; font-size: 11px; word-break: break-all; color: var(--muted); }

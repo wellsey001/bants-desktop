@@ -315,7 +315,7 @@ B.servers = {
   async send(channelId, text, replyTo) {
     const S = B.servers;
     const c = S.channel(channelId);
-    const body = B.cemoji.expand(S.withMentions(c.serverId, text.trim()));
+    const body = B.cemoji.expand(S.withMentions(c.serverId, text.trim()), c.serverId);
     if (!body) return;
     const me = B.store.me;
     const local = {
@@ -437,7 +437,7 @@ B.servers = {
 
   channelRow(s, c) {
     const S = B.servers;
-    const icon = c.type === 'voice' ? '🔊' : c.type === 'announcement' ? '📣' : '#';
+    const icon = c.type === 'voice' ? '🔊' : c.type === 'announcement' ? '📣' : c.type === 'forum' ? '💬' : '#';
     const unread = c.unread || c.mentionCount;
     const inVoice = c.type === 'voice' && B.calls.state?.voice === c.id;
     const row = B.h('div.ch-row' + (c.id === S.activeChannel || inVoice ? '.active' : '') + (unread ? '.unread' : ''), {
@@ -482,6 +482,7 @@ B.servers = {
       const s = await B.api.get(`/api/servers/${serverId}`);
       S.servers.set(s.id, s);
       S.renderSide();
+      B.community.rulesGate(s);
       // Land in the first text channel with something unread, or the first one.
       const texts = s.channels.filter((c) => c.type === 'text' || c.type === 'announcement');
       const pick = texts.find((c) => c.unread) || texts.find((c) => c.id === s.systemChannelId) || texts[0];
@@ -499,7 +500,11 @@ B.servers = {
       has(p, P.CREATE_INVITE) ? ['🔗', 'Invite people', () => S.inviteDialog(s)] : null,
       ['👥', 'Members', () => S.membersDialog(s)],
       ['🪪', 'Edit server profile', () => B.profiles.editServer(s)],
+      ['📅', 'Events', () => B.community.eventsDialog(s)],
+      s.rules ? ['📜', 'Server rules', () => B.ui.modal(`${s.name} rules`, B.h('div.rules-text.chunky', s.rules), [['Close', 'white', null]])] : null,
+      ['😀', 'Server emojis', () => B.community.manageEmojis(s)],
       ['😎', 'Your emojis', () => B.cemoji.manage()],
+      has(p, P.MANAGE_SERVER) ? ['✍️', 'Rules & welcome', () => B.community.rulesEditor(s)] : null,
       has(p, P.MANAGE_CHANNELS) ? ['＋', 'New channel', () => S.channelDialog(s, null)] : null,
       has(p, P.MANAGE_SERVER) || has(p, P.MANAGE_ROLES) ? ['⚙️', 'Server settings', () => S.settingsDialog(s)] : null,
       ['✓', 'Mark as read', () => B.api.post(`/api/servers/${s.id}/read`).then((x) => { S.servers.set(x.id, x); S.changed(); }).catch((e) => B.toast(e.message))],
@@ -566,6 +571,14 @@ B.servers = {
       chat.style.width = saved + 'px';
       main.replaceChildren(S.head, B.h('div.voice-layout', S.stageEl, S.splitter(chat), chat));
       S.renderStage();
+    } else if (c.type === 'forum') {
+      // Forums: a list of posts. Each post is its own thread.
+      S.forumEl = B.h('div.forum');
+      main.replaceChildren(S.head, S.forumEl);
+      S.renderHead();
+      B.community.renderForum();
+      S.markRead(id, true);
+      return;
     } else main.replaceChildren(S.head, S.msgEl, S.typingEl, S.composerEl);
     S.renderHead();
     S.renderComposer();
@@ -599,7 +612,7 @@ B.servers = {
       return;
     }
     S.head.replaceChildren(
-      B.h('div.ch-big', thread ? '🧵' : c.type === 'announcement' ? '📣' : '#'),
+      B.h('div.ch-big', thread ? '🧵' : c.type === 'announcement' ? '📣' : c.type === 'forum' ? '💬' : '#'),
       B.h('div.who', B.h('div.title', c.name), B.h('div.sub', c.topic || (thread ? 'Thread' : S.serverOf(c)?.name || ''))),
       thread ? B.h('button.icon-btn', { title: 'Back to channel', onclick: () => S.openChannel(c.parentId) }, '↩') : B.h('button.icon-btn', { title: 'Threads', onclick: () => S.threadsDialog(c) }, '🧵'),
       B.h('button.icon-btn', { title: 'Pinned messages', onclick: () => S.pinsDialog(c) }, '📌'),
@@ -815,7 +828,10 @@ B.servers = {
 
   messageRow(s, c, m, grouped, byId) {
     const S = B.servers;
-    if (m.kind !== 'default') {
+    if (m.kind === 'event') {
+      return B.h('div.system', { style: { cursor: 'pointer' }, onclick: () => B.community.eventsDialog(s) }, m.body, ' · ', B.h('u', 'see events'));
+    }
+    if (m.kind !== 'default' && m.kind !== 'poll') {
       const who = S.shown(m.author);
       const line = m.kind === 'join' ? `👋 ${who} just landed. Say hi!` : m.kind === 'pin' ? `📌 ${who} pinned a message.` : m.kind === 'thread_created' ? `🧵 ${who} started a thread: ${m.meta?.name || ''}` : m.body;
       return B.h('div.system', {
@@ -839,15 +855,16 @@ B.servers = {
       },
     },
     B.h('div.gutter', grouped ? B.h('span.hover-time', B.clock(m.createdAt)) : B.h('span.clickable', {
-      title: 'View profile', onclick: (e) => m.author && B.profiles.open(s.id, m.author.id, e),
+      title: 'View profile', onclick: (e) => m.author?.id && B.profiles.open(s.id, m.author.id, e),
     }, B.avatar(m.author?.displayName || '?', m.author?.avatar, 38))),
     B.h('div.body',
       m.replyTo ? B.h('div.reply-line', '↪ ', quoted ? B.h('b', S.shown(quoted.author)) : null, quoted ? ' ' + S.plain(quoted.body, s.id).slice(0, 120) : 'an older message') : null,
       grouped ? null : B.h('div.who',
-        B.h('span.author.clickable', { style: colour ? { color: colour } : undefined, onclick: (e) => m.author && B.profiles.open(s.id, m.author.id, e) }, S.shown(m.author) || 'Deleted account'),
+        B.h('span.author.clickable', { style: colour ? { color: colour } : undefined, onclick: (e) => m.author?.id && B.profiles.open(s.id, m.author.id, e) }, S.shown(m.author) || 'Deleted account'),
+        m.author?.bot ? B.h('span.bot-tag', 'BOT') : null,
         m.author?.id === s.ownerId ? B.h('span', { title: 'Owner' }, ' 👑') : null,
         B.h('span.time', B.clock(m.createdAt))),
-      m.body ? B.h('div.text', S.rich(m.body, s), m.editedAt ? B.h('span.edited', ' (edited)') : null) : null,
+      m.poll ? B.community.renderPoll(m) : m.body ? B.h('div.text', S.rich(m.body, s), m.editedAt ? B.h('span.edited', ' (edited)') : null) : null,
       (m.attachments || []).map((a) => (a.mime.startsWith('image/')
         ? B.h('img.media-img', { src: B.api.mediaUrl(a.id), alt: a.filename, onclick: () => B.ui.lightbox(B.api.mediaUrl(a.id)) })
         : B.h('a.file', { href: B.api.mediaUrl(a.id), target: '_blank' }, B.h('span.ico', '📎'), a.filename || 'file'))),
@@ -958,7 +975,7 @@ B.servers = {
         S.editing = null;
         S.renderComposer();
         try {
-          const u = await B.api.patch(`/api/channel-messages/${m.id}`, { body: B.cemoji.expand(S.withMentions(c.serverId, text.trim())) });
+          const u = await B.api.patch(`/api/channel-messages/${m.id}`, { body: B.cemoji.expand(S.withMentions(c.serverId, text.trim()), c.serverId) });
           S.put(c.id, [u]);
           S.renderMessages();
         } catch (e) { B.toast(e.message); }
@@ -1001,7 +1018,13 @@ B.servers = {
       }
     });
     const gifsOn = B.store.serverInfo?.gifs !== false;
-    fill(el, banner, gifBit, suggest, B.h('div.row-in',
+    if (s && !s.rulesAccepted) {
+      el.replaceChildren(B.h('div.banner.chunky', B.h('span', '📜'), B.h('div.what', B.h('b', 'Accept the rules to join in'), B.h('span', 'You can read everything, but posting needs a yes first.')),
+        B.h('button.btn', { onclick: () => B.community.rulesGate(s) }, 'Read rules')));
+      return;
+    }
+    const pollBtn = !S.editing && c.type !== 'thread' ? B.h('button.icon-btn.picker-btn', { title: 'Make a poll', onclick: () => B.community.pollDialog(c) }, '📊') : null;
+    fill(el, banner, gifBit, suggest, B.h('div.row-in', pollBtn,
       B.h('button.icon-btn.picker-btn', { title: 'Emoji', onclick: (e) => S.togglePicker(e.currentTarget, 'emoji') }, '😀'),
       gifsOn && !S.editing ? B.h('button.icon-btn.picker-btn.gif-btn', { title: 'GIF', onclick: (e) => S.togglePicker(e.currentTarget, 'gifs') }, 'GIF') : null,
       box, B.h('button.btn.send', { onclick: send }, S.editing ? 'Save' : 'Send')));
@@ -1092,7 +1115,7 @@ B.servers = {
   async sendGif(channelId, gif, text, replyTo) {
     const S = B.servers;
     const c = S.channel(channelId);
-    const body = B.cemoji.expand(S.withMentions(c.serverId, (text || '').trim()));
+    const body = B.cemoji.expand(S.withMentions(c.serverId, (text || '').trim()), c.serverId);
     try {
       const m = await B.api.post(`/api/channels/${channelId}/gif`, { url: gif.url, body, replyTo: replyTo || undefined, clientId: B.uuid() });
       S.put(channelId, [m]);
@@ -1193,7 +1216,7 @@ B.servers = {
     const name = B.h('input.field', { placeholder: 'memes', maxLength: 100 });
     const priv = B.h('input', { type: 'checkbox' });
     const types = B.h('div.filters', { style: { padding: 0 } });
-    const drawTypes = () => types.replaceChildren(...[['text', '# Text'], ['voice', '🔊 Voice'], ['announcement', '📣 News'], ...(parentId ? [] : [['category', '📁 Category']])]
+    const drawTypes = () => types.replaceChildren(...[['text', '# Text'], ['voice', '🔊 Voice'], ['announcement', '📣 News'], ['forum', '💬 Forum'], ...(parentId ? [] : [['category', '📁 Category']])]
       .map(([k, label]) => B.h('button.chip' + (type === k ? '.on' : ''), { onclick: () => { type = k; drawTypes(); } }, label)));
     drawTypes();
     const parent = s.channels.find((c) => c.id === parentId);
@@ -1220,7 +1243,9 @@ B.servers = {
     const slow = B.h('select.field', [[0, 'Off'], [5, '5 seconds'], [30, '30 seconds'], [60, '1 minute'], [300, '5 minutes']].map(([v, l]) => B.h('option', { value: v, selected: c.slowmode === v }, l)));
     const textLike = c.type === 'text' || c.type === 'announcement';
     B.ui.modal(c.type === 'category' ? 'Edit category' : 'Edit channel', B.h('div', B.h('label', 'Name'), name,
-      textLike ? [B.h('label', 'Topic'), topic, B.h('label', 'Slowmode'), slow] : null), [
+      textLike || c.type === 'forum' ? [B.h('label', c.type === 'forum' ? 'Guidelines' : 'Topic'), topic] : null,
+      textLike ? [B.h('label', 'Slowmode'), slow,
+        B.h('button.btn.white', { style: { marginTop: '10px' }, onclick: () => B.community.webhooksDialog(c) }, '🤖 Webhooks…')] : null), [
       ['Cancel', 'white', null],
       ['Save', '', async () => {
         try {
