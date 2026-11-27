@@ -18,6 +18,11 @@ B.devices = {
       screenRes: ['720', '1080', 'source'].includes(p.screenRes) ? p.screenRes : '1080',
       screenFps: [15, 30, 60].includes(p.screenFps) ? p.screenFps : 30,
       screenAudio: !!p.screenAudio,
+      // Which video format to ask for first. VP8 always plays everywhere.
+      codec: ['auto', 'vp9', 'h264', 'av1'].includes(p.codec) ? p.codec : 'auto',
+      // Push to talk: your mic only goes through while you hold the key.
+      ptt: !!p.ptt,
+      pttKey: p.pttKey || null, // { source: 'hook' | 'dom', code, label }
     };
   },
   save(p) {
@@ -168,7 +173,32 @@ B.devices = {
       ...[['360', '360p'], ['720', '720p'], ['1080', '1080p']].map(([k, l]) => B.h('button.chip' + (camRes === k ? '.on' : ''), { onclick: () => { camRes = k; drawCamQuality(); } }, l)),
       ...[15, 30].map((f) => B.h('button.chip' + (camFps === f ? '.on' : ''), { onclick: () => { camFps = f; drawCamQuality(); } }, `${f} fps`)));
     drawCamQuality();
-    const current = () => ({ ...p, mic: mic.value || 'default', speaker: speaker.value || 'default', camera: camera.value, noise, echo: echo.checked, autoGain: autoGain.checked, gate: Number(gate.value), camRes, camFps });
+    let codec = p.codec;
+    const codecRow = B.h('div.filters', { style: { padding: 0, flexWrap: 'wrap' } });
+    const codecHelp = B.h('div.hint');
+    const drawCodec = () => {
+      codecRow.replaceChildren(...[['auto', 'Auto (VP8)'], ['vp9', 'VP9'], ['h264', 'H.264'], ['av1', 'AV1']].map(([k, l]) =>
+        B.h('button.chip' + (codec === k ? '.on' : ''), { onclick: () => { codec = k; drawCodec(); } }, l)));
+      codecHelp.textContent = {
+        auto: 'The safe choice: every phone and PC can always show it.',
+        vp9: 'Sharper for the same internet speed. Uses a bit more of your PC.',
+        h264: "Uses your graphics card where it can. Some phones don't get on with it, so if someone's picture goes black, switch back to Auto.",
+        av1: 'Best picture for the data. People whose devices can’t do AV1 automatically get VP8.',
+      }[codec];
+    };
+    drawCodec();
+    const ptt = B.h('input', { type: 'checkbox', checked: p.ptt });
+    let pttKey = p.pttKey;
+    const pttBtn = B.h('button.btn.white');
+    const drawPtt = () => { pttBtn.textContent = pttKey ? `Key: ${pttKey.label}` : 'Pick a key'; };
+    drawPtt();
+    pttBtn.onclick = async () => {
+      pttBtn.textContent = 'Press any key or mouse button…';
+      const k = await B.ptt.record();
+      if (k) pttKey = k;
+      drawPtt();
+    };
+    const current = () => ({ ...p, mic: mic.value || 'default', speaker: speaker.value || 'default', camera: camera.value, noise, echo: echo.checked, autoGain: autoGain.checked, gate: Number(gate.value), camRes, camFps, codec, ptt: ptt.checked, pttKey });
     const stopTest = () => {
       cancelAnimationFrame(raf);
       test?.stream.getTracks().forEach((t) => t.stop());
@@ -241,10 +271,14 @@ B.devices = {
       B.h('label', 'Background noise reduction'), noiseRow, noiseHelp, gateRow,
       B.h('label.pick-row', echo, 'Echo cancellation (stops others hearing themselves through your speakers)'),
       B.h('label.pick-row', autoGain, 'Automatically adjust mic volume'),
+      B.h('label.pick-row', ptt, 'Push to talk (your mic is only on while you hold a key)'),
+      B.h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, pttBtn,
+        B.h('span.hint', B.ptt.global() ? 'Works even when Bants is in the background, so it’s fine for games.' : 'Works while Bants is the window in front.')),
       B.h('label', 'Speaker'),
       B.h('div', { style: { display: 'flex', gap: '8px' } }, speaker, B.h('button.btn.white', { onclick: playTest }, 'Test')),
       B.h('label', 'Camera'), camera, preview, camNote,
       B.h('label', 'Camera quality in voice channels'), camQuality,
+      B.h('label', 'Video format'), codecRow, codecHelp,
       B.h('div.hint', "Screen share quality is picked each time you go live.")), [
       ['Cancel', 'white', () => { stopTest(); camStream?.getTracks().forEach((t) => t.stop()); }],
       ['Save', '', async () => {
@@ -252,6 +286,7 @@ B.devices = {
         camStream?.getTracks().forEach((t) => t.stop());
         D.save(current());
         await B.calls.applyDeviceChange?.();
+        B.ptt.configure();
         B.toast('Saved');
       }],
     ]);

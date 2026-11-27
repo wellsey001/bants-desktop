@@ -15,4 +15,9 @@ contextBridge.exposeInMainWorld('desktop', {
   onResume: (fn) => ipcRenderer.on('resume', () => fn()),
   screenSources: () => ipcRenderer.invoke('screen-sources'),
   chooseScreen: (choice) => ipcRenderer.invoke('choose-screen', choice),
+  // Push to talk (global keyboard/mouse hook)
+  pttAvailable: ipcRenderer.sendSync('ptt-available'),
+  pttConfig: (key) => ipcRenderer.send('ptt-config', key),
+  pttRecord: () => ipcRenderer.invoke('ptt-record'),
+  onPtt: (fn) => ipcRenderer.on('ptt', (_e, down) => fn(down)),
 });

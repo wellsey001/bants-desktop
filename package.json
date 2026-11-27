@@ -12,7 +12,8 @@
     "dist": "electron-builder --win --publish always"
   },
   "dependencies": {
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.3.9",
+    "uiohook-napi": "^1.5.0"
   },
   "devDependencies": {
     "electron": "^33.2.1",
@@ -21,9 +22,22 @@
   "build": {
     "appId": "com.wellsey.bants.desktop",
     "productName": "Bants",
-    "files": ["main.js", "preload.js", "renderer/**/*", "build/icon.png", "build/icon.ico"],
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "build/icon.png",
+      "build/icon.ico"
+    ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.ico",
       "artifactName": "Bants-Setup.${ext}"
     },
@@ -33,6 +47,17 @@
       "shortcutName": "Bants",
       "deleteAppDataOnUninstall": false
     },
-    "publish": [{ "provider": "github", "owner": "wellsey001", "repo": "bants-desktop", "releaseType": "release" }]
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "wellsey001",
+        "repo": "bants-desktop",
+        "releaseType": "release"
+      }
+    ],
+    "npmRebuild": false,
+    "asarUnpack": [
+      "node_modules/uiohook-napi/**"
+    ]
   }
 }

@@ -459,7 +459,14 @@ B.servers = {
     // Who's in the voice channel, under its name.
     return [row, c.voiceMembers.map((v) => {
       const m = S.member(s.id, v.id);
-      return B.h('div.vc-person', { onclick: (e) => { e.stopPropagation(); B.profiles.open(s.id, v.id, e); } }, B.avatar(m?.user.displayName || '?', S.avatarOf(m), 22), B.h('span', S.shown(m) || 'Someone'),
+      const mine = v.id === B.store.me?.id;
+      return B.h('div.vc-person', {
+        dataset: { speak: v.id },
+        className: B.speaking.set.has(v.id) ? 'vc-person speaking' : 'vc-person',
+        onclick: (e) => { e.stopPropagation(); B.profiles.open(s.id, v.id, e); },
+        // Right-click someone in the call you're in to turn them up or down.
+        oncontextmenu: (e) => { if (!mine && B.calls.peers.has(v.id)) { e.preventDefault(); e.stopPropagation(); B.calls.volumePopup(v.id, S.shown(m) || 'Them', e.clientX, e.clientY); } },
+      }, B.avatar(m?.user.displayName || '?', S.avatarOf(m), 22), B.h('span', S.shown(m) || 'Someone'),
         v.screen ? B.h('span.live-badge', 'LIVE') : null,
         v.video ? B.h('span', { title: 'Camera on' }, '📷') : null,
         v.muted ? B.h('span', { title: 'Muted' }, '🔇') : null);
@@ -700,6 +707,8 @@ B.servers = {
       }
       const showVideo = e.screen || (e.video && e.stream?.getVideoTracks().length);
       t.el.className = 'vtile' + (e.screen ? ' screen' : '') + (S.focus === e.key ? ' focused' : '') + (e.mine && !e.screen ? ' mine' : '');
+      if (!e.screen && e.user) t.el.dataset.speak = e.user.id; else delete t.el.dataset.speak;
+      t.el.oncontextmenu = !e.screen && !e.mine && e.user ? (ev) => { ev.preventDefault(); B.calls.volumePopup(e.user.id, e.name, ev.clientX, ev.clientY); } : null;
       if (showVideo) {
         if (t.v.srcObject !== e.stream) t.v.srcObject = e.stream;
         if (t.v.paused) t.v.play().catch(() => {});
@@ -712,16 +721,31 @@ B.servers = {
     };
     for (const key of [...S.tiles.keys()]) if (!entries.some((e) => e.key === key)) S.tiles.delete(key);
 
-    const focused = entries.find((e) => e.key === S.focus);
-    const rest = entries.filter((e) => e !== focused);
+    // Theatre mode: just the stream big, everyone as little faces underneath.
+    const screens = entries.filter((e) => e.screen);
+    if (!screens.length) S.theatre = false;
+    const shown = S.theatre ? screens : entries;
+    if (S.theatre && !screens.some((e) => e.key === S.focus)) S.focus = screens.find((e) => !e.mine)?.key || screens[0].key;
+    const focused = shown.find((e) => e.key === S.focus);
+    const rest = shown.filter((e) => e !== focused);
     const cols = rest.length <= 1 ? 1 : rest.length <= 4 ? 2 : 3;
-    const controls = B.h('div.stage-controls', B.voiceButtons(false),
+    const faces = S.theatre ? B.h('div.theatre-faces', entries.filter((e) => !e.screen).map((e) => B.h('div.tface', {
+      dataset: { speak: e.user?.id }, title: e.name,
+      oncontextmenu: !e.mine && e.user ? (ev) => { ev.preventDefault(); B.calls.volumePopup(e.user.id, e.name, ev.clientX, ev.clientY); } : null,
+    }, B.avatar(e.user?.displayName || '?', e.user?.avatar, 40)))) : null;
+    const theatreBtn = screens.length ? B.h('button.vc-btn' + (S.theatre ? '.active' : ''), {
+      title: S.theatre ? 'Leave theatre mode' : 'Theatre mode: just the stream',
+      onclick: () => { S.theatre = !S.theatre; S.renderStage(); },
+    }, B.h('span', '🎭'), B.h('span', S.theatre ? 'Exit theatre' : 'Theatre')) : null;
+    const controls = B.h('div.stage-controls', B.voiceButtons(false), theatreBtn,
       B.calls.screenStream && B.calls.screenQuality ? B.h('span.stage-q', `${B.calls.screenQuality.res === 'source' ? 'Source' : B.calls.screenQuality.res + 'p'} · ${B.calls.screenQuality.fps} fps`) : null);
     fill(el,
       focused ? B.h('div.stage-focus', tile(focused)) : null,
-      B.h('div.stage-grid' + (focused ? '.strip' : ''), { style: focused ? undefined : { gridTemplateColumns: `repeat(${cols}, 1fr)` } }, rest.map(tile)),
+      rest.length ? B.h('div.stage-grid' + (focused ? '.strip' : ''), { style: focused ? undefined : { gridTemplateColumns: `repeat(${cols}, 1fr)` } }, rest.map(tile)) : null,
+      faces,
       controls,
     );
+    B.speaking.paint();
   },
 
   renderTyping() {

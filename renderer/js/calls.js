@@ -194,6 +194,7 @@ B.calls = {
     if (B.calls.local) return B.calls.local;
     // Microphone, camera and noise reduction as chosen in Settings → Voice & video.
     B.calls.local = await B.devices.open(video);
+    B.ptt?.apply();
     B.calls.render();
     return B.calls.local;
   },
@@ -259,6 +260,7 @@ B.calls = {
     const p = await B.calls.peer(userId);
     const voice = !!B.calls.state?.voice;
     if (voice) B.calls.voiceSlots(p, true);
+    B.calls.preferCodec(p.pc);
     // The old offerToReceive* options would flip voice channels' video slots to send-only,
     // so voice uses its slots' own directions instead.
     const offer = await p.pc.createOffer(voice ? {} : { offerToReceiveAudio: true, offerToReceiveVideo: !!B.calls.state?.video });
@@ -270,9 +272,15 @@ B.calls = {
     const pc = p.pc;
     try {
       if (data.type === 'offer') {
+        // Both sides offered at once (a phone renegotiating as we did): lower id wins, the other backs down.
+        if (pc.signalingState === 'have-local-offer') {
+          if (B.store.me.id < from) return;
+          await pc.setLocalDescription({ type: 'rollback' });
+        }
         await pc.setRemoteDescription({ type: 'offer', sdp: data.sdp });
         B.calls.flush(p);
         if (B.calls.state?.voice) B.calls.voiceSlots(p, false);
+        B.calls.preferCodec(pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         B.calls.send(from, { type: 'answer', sdp: answer.sdp });
@@ -477,6 +485,7 @@ B.calls = {
         box.append(a);
       }
       if (a.srcObject !== p.stream) a.srcObject = p.stream;
+      B.calls.applyVolume?.(a, p.userId);
     }
     for (const a of [...box.children]) if (!want.has(a.dataset.key)) a.remove();
   },

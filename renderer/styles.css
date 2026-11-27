@@ -440,3 +440,14 @@ img.cemoji { display: inline-block; vertical-align: -5px; object-fit: contain; }
 .ce-item .ce-badge { position: absolute; top: 6px; left: 6px; font-size: 10px; font-weight: 900; background: var(--yellow, #FFD23F); color: #111; border-radius: 6px; padding: 1px 5px; }
 .ce-item .ce-del { position: absolute; top: 2px; right: 2px; }
 .ce-empty { grid-column: 1 / -1; color: var(--muted); padding: 20px; text-align: center; }
+
+/* ───────── speaking rings, per-person volume, theatre mode, push to talk ───────── */
+.vtile.speaking { outline: 4px solid #2ECC71; outline-offset: -4px; }
+.vc-person.speaking .avatar, .vc-person.speaking img, .tface.speaking { box-shadow: 0 0 0 3px #2ECC71; border-radius: 50%; }
+.vol-pop { width: 260px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.vol-pop .vol-title { font-weight: 900; font-size: 16px; }
+.vol-pop .vol-row { display: flex; justify-content: space-between; }
+.vol-pop input[type=range] { width: 100%; accent-color: var(--purple); }
+.theatre-faces { display: flex; gap: 10px; justify-content: center; padding: 8px 0; flex-wrap: wrap; }
+.tface { border-radius: 50%; padding: 2px; }
+body.ptt-held .vc-btn:first-child { box-shadow: 0 0 0 3px #2ECC71; }

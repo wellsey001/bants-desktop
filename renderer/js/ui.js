@@ -30,6 +30,8 @@ B.ui = {
     B.ui.openChat(null);
     B.servers.init();
     B.cemoji.init();
+    B.speaking.start();
+    B.ptt.init();
     B.ui.applyMode();
 
     B.store.on((what, id) => {

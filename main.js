@@ -151,6 +151,51 @@ ipcMain.on('install-update', () => {
   autoUpdater.quitAndInstall();
 });
 
+// ───────────── push to talk ─────────────
+// A keyboard/mouse hook so push to talk works while you're in a game. If the hook can't load
+// (it's a native module), the app falls back to push to talk only while Bants is in front.
+let hook = null;
+try {
+  hook = require('uiohook-napi');
+} catch (e) {
+  hook = null;
+}
+let pttKey = null; // { code } (keys) or { code: 'mouseN' }
+let pttRecording = null;
+let hookStarted = false;
+const keyNames = hook ? Object.fromEntries(Object.entries(hook.UiohookKey).map(([name, code]) => [code, name])) : {};
+function startHook() {
+  if (!hook || hookStarted) return;
+  hookStarted = true;
+  const { uIOhook } = hook;
+  const send = (down) => win?.webContents.send('ptt', down);
+  uIOhook.on('keydown', (e) => {
+    if (pttRecording) { const r = pttRecording; pttRecording = null; r({ code: String(e.keycode), label: keyNames[e.keycode] || `Key ${e.keycode}` }); return; }
+    if (pttKey && pttKey.code === String(e.keycode)) send(true);
+  });
+  uIOhook.on('keyup', (e) => { if (pttKey && pttKey.code === String(e.keycode)) send(false); });
+  uIOhook.on('mousedown', (e) => {
+    if (pttRecording && e.button > 2) { const r = pttRecording; pttRecording = null; r({ code: `mouse${e.button}`, label: `Mouse ${e.button}` }); return; }
+    if (pttKey && pttKey.code === `mouse${e.button}`) send(true);
+  });
+  uIOhook.on('mouseup', (e) => { if (pttKey && pttKey.code === `mouse${e.button}`) send(false); });
+  try { uIOhook.start(); } catch { hookStarted = false; }
+}
+ipcMain.on('ptt-available', (e) => { e.returnValue = !!hook; });
+ipcMain.on('ptt-config', (_e, key) => {
+  pttKey = key;
+  if (key) startHook();
+});
+ipcMain.handle('ptt-record', () => {
+  startHook();
+  if (!hookStarted) return null;
+  return new Promise((resolve) => {
+    pttRecording = resolve;
+    setTimeout(() => { if (pttRecording === resolve) { pttRecording = null; resolve(null); } }, 10_000);
+  });
+});
+app.on('will-quit', () => { try { if (hookStarted) hook.uIOhook.stop(); } catch {} });
+
 /** A small red circle with a number, for the taskbar. */
 function badge(count) {
   const text = count > 99 ? '99+' : String(count);
