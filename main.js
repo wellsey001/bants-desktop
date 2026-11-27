@@ -69,6 +69,40 @@ function createWindow() {
   });
 }
 
+// A different app icon picked in Settings: the normal icon turned round the colour wheel, or greyed out.
+function tint(img, hue, grey) {
+  if (!hue && !grey) return img;
+  const { width, height } = img.getSize();
+  const px = Buffer.from(img.toBitmap()); // BGRA
+  const rad = (hue * Math.PI) / 180, c = Math.cos(rad), s = Math.sin(rad);
+  // The same matrix CSS hue-rotate() uses.
+  const m = [0.213 + c * 0.787 - s * 0.213, 0.715 - c * 0.715 - s * 0.715, 0.072 - c * 0.072 + s * 0.928,
+    0.213 - c * 0.213 + s * 0.143, 0.715 + c * 0.285 + s * 0.140, 0.072 - c * 0.072 - s * 0.283,
+    0.213 - c * 0.213 - s * 0.787, 0.715 - c * 0.715 + s * 0.715, 0.072 + c * 0.928 + s * 0.072];
+  const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  for (let i = 0; i < px.length; i += 4) {
+    const b = px[i], g = px[i + 1], r = px[i + 2];
+    if (grey) {
+      const l = clamp((0.2126 * r + 0.7152 * g + 0.0722 * b) * 0.75);
+      px[i] = px[i + 1] = px[i + 2] = l;
+    } else {
+      px[i + 2] = clamp(m[0] * r + m[1] * g + m[2] * b);
+      px[i + 1] = clamp(m[3] * r + m[4] * g + m[5] * b);
+      px[i] = clamp(m[6] * r + m[7] * g + m[8] * b);
+    }
+  }
+  return nativeImage.createFromBitmap(px, { width, height });
+}
+ipcMain.on('app-icon', (_e, o) => {
+  try {
+    const hue = Number(o?.hue) || 0, grey = !!o?.grey;
+    const winImg = tint(nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')), hue, grey);
+    const trayImg = tint(nativeImage.createFromPath(path.join(__dirname, 'renderer', 'img', 'tray.png')), hue, grey);
+    if (win && !win.isDestroyed()) win.setIcon(winImg);
+    if (tray) tray.setImage(trayImg);
+  } catch { /* keep what's there */ }
+});
+
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'renderer', 'img', 'tray.png')));
   tray.setToolTip('Bants');

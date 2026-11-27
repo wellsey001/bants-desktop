@@ -102,6 +102,16 @@ B.servers = {
   shown(a) {
     return a?.nickname || a?.displayName || a?.user?.displayName || 'Someone';
   },
+  /** The icon of someone's most senior role that has one (shown after their name). */
+  roleIcon(serverId, userId) {
+    const s = B.servers.servers.get(serverId);
+    const m = B.servers.member(serverId, userId);
+    if (!s || !m) return null;
+    const r = s.roles.filter((x) => m.roleIds.includes(x.id) && (x.iconEmoji || x.iconMedia)).sort((a, b) => b.position - a.position)[0];
+    if (!r) return null;
+    return r.iconMedia ? B.h('img.role-icon', { src: B.api.mediaUrl(r.iconMedia), alt: r.name, title: r.name }) : B.h('span.role-icon', { title: r.name }, r.iconEmoji);
+  },
+
   nameColour(serverId, userId) {
     const s = B.servers.servers.get(serverId);
     const m = B.servers.member(serverId, userId);
@@ -420,6 +430,7 @@ B.servers = {
         S.icon(s, 34),
         B.h('div.srv-name', { title: s.name }, s.name),
         B.h('button.icon-btn.flat', { title: 'Server menu', onclick: (e) => S.serverMenu(e.clientX, e.clientY, s) }, '⋯')),
+      s.banner ? B.h('div.srv-banner.chunky', { style: { backgroundImage: `url("${B.api.mediaUrl(s.banner)}")` } }) : null,
       s.description ? B.h('div.srv-desc', s.description) : null,
       top.map((c) => S.channelRow(s, c)),
       catBlocks,
@@ -939,6 +950,7 @@ B.servers = {
       grouped ? null : B.h('div.who',
         B.h('span.author.clickable', { onclick: (e) => m.author?.id && B.profiles.open(s.id, m.author.id, e) }, B.flair.name(S.shown(m.author) || 'Deleted account', m.author?.nameStyle, colour)),
         m.author?.bot ? B.h('span.bot-tag', 'BOT') : null,
+        m.author?.id ? S.roleIcon(s.id, m.author.id) : null,
         m.author?.id === s.ownerId ? B.h('span', { title: 'Owner' }, ' 👑') : null,
         B.h('span.time', B.clock(m.createdAt))),
       m.poll ? B.community.renderPoll(m) : m.body ? B.h('div.text', S.rich(m.body, s), m.editedAt ? B.h('span.edited', ' (edited)') : null) : null,
@@ -1273,7 +1285,11 @@ B.servers = {
         if (!clean()) return (preview.textContent = '');
         try {
           const p = await B.api.get(`/api/invites/${encodeURIComponent(clean())}`);
-          preview.textContent = `${p.server.name} · ${p.memberCount} members, ${p.onlineCount} online`;
+          const bg = p.server.inviteBackground || p.server.banner;
+          preview.replaceChildren(B.h('div.invite-card.chunky', { style: bg ? { backgroundImage: `url("${B.api.mediaUrl(bg)}")` } : undefined },
+            B.h('div.ic-inner', B.avatar(p.server.name, p.server.icon, 56, true),
+              B.h('div', B.h('div.ic-name', p.server.name), B.h('div.ic-sub', `🟢 ${p.onlineCount} online · ${p.memberCount} members`),
+                p.server.description ? B.h('div.ic-desc', p.server.description) : null))));
         } catch (e) { preview.textContent = e.message; }
       }, 350);
     };
@@ -1306,6 +1322,7 @@ B.servers = {
     B.ui.modal(`Invite people to ${s.name}`, B.h('div',
       B.h('p', { style: { color: 'var(--muted)' } }, 'Send them this code. They open Servers, then Join one.'),
       codeEl,
+      s.vanity ? B.h('div.hint', 'Or your server’s own link, which never runs out: ', B.h('b', s.vanity)) : null,
       B.h('label.pick-row', forever, 'Never expires (otherwise it works for 7 days)')), [
       ['Copy', 'yellow', () => { if (code) { navigator.clipboard.writeText(code); B.toast('Copied'); } return false; }],
       ['Done', '', null],
@@ -1428,7 +1445,7 @@ B.servers = {
           const colour = S.nameColour(s.id, m.user.id);
           return B.h('div.pick-row', { onclick: (e) => B.profiles.open(s.id, m.user.id, e) }, av,
             B.h('div', { style: { flex: 1 } },
-              B.h('b', { style: colour ? { color: colour } : undefined }, S.shown(m)), m.user.id === s.ownerId ? ' 👑' : '', m.timeoutUntil ? ' ⏳' : '',
+              B.h('b', { style: colour ? { color: colour } : undefined }, S.shown(m)), S.roleIcon(s.id, m.user.id), m.user.id === s.ownerId ? ' 👑' : '', m.timeoutUntil ? ' ⏳' : '',
               B.h('div', { style: { color: 'var(--muted)', fontSize: '12.5px' } }, m.user.customStatus || m.user.statusEmoji ? `${m.user.statusEmoji || ''} ${m.user.customStatus || ''}`.trim() : '@' + m.user.username)));
         }),
       ]));
@@ -1501,6 +1518,21 @@ B.servers = {
     const p = s.permissions;
     const name = B.h('input.field', { value: s.name, maxLength: 100 });
     const desc = B.h('textarea.field', { rows: 3, maxLength: 1000 }, s.description || '');
+    const pics = { icon: s.icon || null, banner: s.banner || null, inviteBackground: s.inviteBackground || null };
+    const vanity = B.h('input.field', { value: s.vanity || '', maxLength: 32, placeholder: 'my-server' });
+    const picRow = (key, label) => {
+      const prev = B.h('div.pic-prev');
+      const draw = () => prev.replaceChildren(pics[key] ? B.h('img', { src: B.api.mediaUrl(pics[key]), alt: '' }) : B.h('span', 'None'));
+      draw();
+      return B.h('div.pic-row', B.h('label', label), prev,
+        B.h('button.btn.white', { onclick: () => B.profiles.pickImage((id) => { pics[key] = id; draw(); }) }, 'Change'),
+        B.h('button.btn.white', { onclick: () => { pics[key] = null; draw(); } }, 'Remove'));
+    };
+    const looks = [
+      B.h('div.hint', 'GIFs work too, so your icon, banner and invite background can move.'),
+      picRow('icon', 'Server icon'), picRow('banner', 'Banner'), picRow('inviteBackground', 'Invite background'),
+      B.h('label', 'Server link (a name people can join with, and it never runs out)'), vanity,
+    ];
     const roles = s.roles.slice().sort((a, b) => (b.isDefault ? -1 : b.position) - (a.isDefault ? -1 : a.position));
     const myTop = S.topPosition(s, B.store.me.id, s.me?.roleIds || []);
     const roleList = has(p, P.MANAGE_ROLES) ? [
@@ -1522,7 +1554,7 @@ B.servers = {
     ] : null;
     const owner = s.ownerId === B.store.me.id;
     B.ui.modal('Server settings', B.h('div',
-      has(p, P.MANAGE_SERVER) ? [B.h('label', 'Server name'), name, B.h('label', "What's it about?"), desc] : null,
+      has(p, P.MANAGE_SERVER) ? [B.h('label', 'Server name'), name, B.h('label', "What's it about?"), desc, ...looks] : null,
       roleList,
       owner ? B.h('button.btn.pink', { style: { marginTop: '16px' }, onclick: () => B.ui.confirm(`Delete ${s.name}?`, "Every channel and message goes, for everyone. This can't be undone.", 'Delete', async () => {
         try {
@@ -1537,7 +1569,7 @@ B.servers = {
       ['Close', 'white', null],
       has(p, P.MANAGE_SERVER) ? ['Save', '', async () => {
         try {
-          const fresh = await B.api.patch(`/api/servers/${s.id}`, { name: name.value, description: desc.value });
+          const fresh = await B.api.patch(`/api/servers/${s.id}`, { name: name.value, description: desc.value, ...pics, vanity: vanity.value.trim().toLowerCase() || null });
           S.servers.set(fresh.id, fresh);
           S.changed();
         } catch (e) { B.toast(e.message); return false; }
@@ -1557,6 +1589,16 @@ B.servers = {
     drawSwatches();
     const hoist = B.h('input', { type: 'checkbox', checked: r.hoist });
     const mention = B.h('input', { type: 'checkbox', checked: r.mentionable });
+    let iconEmoji = r.iconEmoji || '';
+    let iconMedia = r.iconMedia || null;
+    const iconInput = B.h('input.field', { value: iconEmoji, placeholder: '🛡️', maxLength: 16, style: { width: '80px', flex: 'none' } });
+    const iconPreview = B.h('span.role-icon-preview');
+    const drawIcon = () => iconPreview.replaceChildren(iconMedia ? B.h('img.role-icon', { src: B.api.mediaUrl(iconMedia), alt: '' }) : iconEmoji || '—');
+    iconInput.oninput = () => { iconEmoji = iconInput.value.trim(); iconMedia = null; drawIcon(); };
+    const roleIconRow = B.h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, iconPreview, iconInput,
+      B.h('button.btn.white', { onclick: () => B.profiles.pickImage((id) => { iconMedia = id; iconEmoji = ''; iconInput.value = ''; drawIcon(); }) }, 'Upload picture'),
+      B.h('button.btn.white', { onclick: () => { iconMedia = null; iconEmoji = ''; iconInput.value = ''; drawIcon(); } }, 'None'));
+    drawIcon();
     const boxes = [];
     const groups = PERM_GROUPS.map(([title, bits]) => [B.h('label', title), ...bits.map(([bit, label]) => {
       // You can't hand out what you don't have, but you can always take it away.
@@ -1567,6 +1609,7 @@ B.servers = {
     B.ui.modal(r.isDefault ? '@everyone' : `Edit ${r.name}`, B.h('div',
       r.isDefault ? B.h('p', { style: { color: 'var(--muted)' } }, 'What everyone in the server can do, before any other roles.') : [
         B.h('label', 'Role name'), name, B.h('label', 'Colour'), swatches,
+        B.h('label', 'Role icon (shows next to names)'), roleIconRow,
         B.h('label.pick-row', hoist, 'Show separately in the member list'),
         B.h('label.pick-row', mention, 'Anyone can @mention this role')],
       groups,
@@ -1585,7 +1628,7 @@ B.servers = {
         try {
           await B.api.patch(`/api/roles/${r.id}`, {
             ...(r.isDefault ? {} : { name: name.value, colour, hoist: hoist.checked, mentionable: mention.checked }),
-            permissions,
+            permissions, iconEmoji: iconMedia ? null : (iconEmoji || null), iconMedia: iconMedia || null,
           });
           const fresh = await B.api.get(`/api/servers/${s.id}`);
           S.servers.set(fresh.id, fresh);

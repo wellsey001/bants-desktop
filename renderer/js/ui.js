@@ -478,6 +478,7 @@ B.ui = {
       B.h('label.pick-row', notif, 'Show notifications'),
       B.h('label.pick-row', sounds, 'Play sounds'),
       B.h('label.pick-row', boot, 'Start Bants when Windows starts (in the tray)'),
+      B.looks.settingsSection(),
       B.h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', margin: '6px 0 10px' } },
         B.h('button.btn.white', { onclick: () => B.devices.openSettings() }, '🎙 Voice & video…'),
         B.h('button.btn.white', { onclick: () => B.cemoji.manage() }, '😎 Your emojis…')),
