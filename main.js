@@ -1,6 +1,6 @@
 // Bants for Windows: the window, tray icon, notifications and auto-updates.
 // The chat app itself lives in renderer/ and talks straight to your Bants server.
-const { app, BrowserWindow, Tray, Menu, ipcMain, shell, nativeImage, Notification, session, powerMonitor } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, nativeImage, Notification, session, powerMonitor, desktopCapturer } = require('electron');
 const path = require('path');
 const { autoUpdater } = require('electron-updater');
 
@@ -117,6 +117,20 @@ ipcMain.on('notify', (_e, { title, body, tag, silent }) => {
 });
 
 ipcMain.on('show', show);
+
+// ───────────── screen sharing ─────────────
+// The app shows its own picker (screens and windows with previews, quality, sound).
+// When you pick one, the next getDisplayMedia() call gets exactly that source.
+let pendingScreen = null;
+ipcMain.handle('screen-sources', async () => {
+  const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: true });
+  return sources
+    .filter((s) => s.name && !/^Bants$/i.test(s.name))
+    .map((s) => ({ id: s.id, name: s.name, screen: s.id.startsWith('screen:'), thumb: s.thumbnail.toDataURL(), icon: s.appIcon?.toDataURL() || null }));
+});
+ipcMain.handle('choose-screen', (_e, choice) => {
+  pendingScreen = choice; // { id, audio }
+});
 ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('focused', () => !!win?.isFocused() && win.isVisible());
 ipcMain.handle('login-item', (_e, on) => {
@@ -147,9 +161,24 @@ function badge(count) {
 // ───────────── start-up ─────────────
 
 app.whenReady().then(() => {
-  // Calls need the microphone and camera; screen picker isn't used.
+  // Calls need the microphone and camera, and voice channels can share a screen.
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
-    cb(['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
+    cb(['media', 'display-capture', 'notifications', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
+  });
+  // Screen sharing: hand over whatever was picked in the app's own picker.
+  session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+    const pick = pendingScreen;
+    pendingScreen = null;
+    if (!pick) return callback({});
+    try {
+      const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
+      const source = sources.find((s) => s.id === pick.id);
+      if (!source) return callback({});
+      // 'loopback' shares what your PC is playing (games, videos) along with the picture.
+      callback(pick.audio ? { video: source, audio: 'loopback' } : { video: source });
+    } catch {
+      callback({});
+    }
   });
   createWindow();
   createTray();

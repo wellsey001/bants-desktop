@@ -13,4 +13,6 @@ contextBridge.exposeInMainWorld('desktop', {
   onOpenChat: (fn) => ipcRenderer.on('open-chat', (_e, tag) => fn(tag)),
   onUpdateReady: (fn) => ipcRenderer.on('update-ready', (_e, v) => fn(v)),
   onResume: (fn) => ipcRenderer.on('resume', () => fn()),
+  screenSources: () => ipcRenderer.invoke('screen-sources'),
+  chooseScreen: (choice) => ipcRenderer.invoke('choose-screen', choice),
 });

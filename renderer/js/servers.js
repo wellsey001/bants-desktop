@@ -241,6 +241,7 @@ B.servers = {
       case 'voice.state':
         S.updateChannel(ev.channelId, (c) => ({ ...c, voiceMembers: ev.members }));
         if (S.mode === 'servers') S.renderSide();
+        if (ev.channelId === S.activeChannel) { S.renderStage(); S.renderHead(); }
         break;
       case 'channel.thread.create':
 
@@ -432,6 +433,9 @@ B.servers = {
     const row = B.h('div.ch-row' + (c.id === S.activeChannel || inVoice ? '.active' : '') + (unread ? '.unread' : ''), {
       onclick: () => {
         if (c.type !== 'voice') return S.openChannel(c.id);
+        // Voice: join (if you're not already in it) and open its screen with the text chat.
+        S.openChannel(c.id);
+        if (B.calls.state?.voice === c.id) return;
         if (!has(c.permissions, P.CONNECT)) return B.toast("You can't join this voice channel");
         B.calls.joinVoice(c, `${c.name} · ${s.name}`);
       },
@@ -445,7 +449,10 @@ B.servers = {
     // Who's in the voice channel, under its name.
     return [row, c.voiceMembers.map((v) => {
       const m = S.member(s.id, v.id);
-      return B.h('div.vc-person', B.avatar(m?.user.displayName || '?', m?.user.avatar, 22), B.h('span', S.shown(m) || 'Someone'), v.muted ? B.h('span', { title: 'Muted' }, '🔇') : null);
+      return B.h('div.vc-person', B.avatar(m?.user.displayName || '?', m?.user.avatar, 22), B.h('span', S.shown(m) || 'Someone'),
+        v.screen ? B.h('span.live-badge', 'LIVE') : null,
+        v.video ? B.h('span', { title: 'Camera on' }, '📷') : null,
+        v.muted ? B.h('span', { title: 'Muted' }, '🔇') : null);
     })];
   },
 
@@ -528,7 +535,14 @@ B.servers = {
     S.msgEl = B.h('div.messages.channel-msgs');
     S.typingEl = B.h('div.typing-line');
     S.composerEl = B.h('div.composer');
-    main.replaceChildren(S.head, S.msgEl, S.typingEl, S.composerEl);
+    S.stageEl = null;
+    S.tiles = new Map();
+    if (c.type === 'voice') {
+      // Voice channels: the video stage, with the channel's own text chat beside it.
+      S.stageEl = B.h('div.stage');
+      main.replaceChildren(S.head, B.h('div.voice-layout', S.stageEl, B.h('div.voice-chat', S.msgEl, S.typingEl, S.composerEl)));
+      S.renderStage();
+    } else main.replaceChildren(S.head, S.msgEl, S.typingEl, S.composerEl);
     S.renderHead();
     S.renderComposer();
     S.renderTyping();
@@ -550,12 +564,116 @@ B.servers = {
     const c = S.channel(S.activeChannel);
     if (!c || !S.head) return;
     const thread = c.type === 'thread';
+    if (c.type === 'voice') {
+      const n = c.voiceMembers?.length || 0;
+      S.head.replaceChildren(
+        B.h('div.ch-big', '🔊'),
+        B.h('div.who', B.h('div.title', c.name), B.h('div.sub', n ? `${n} in voice · ${S.serverOf(c)?.name || ''}` : `Voice channel · ${S.serverOf(c)?.name || ''}`)),
+        B.h('button.icon-btn', { title: 'Pinned messages', onclick: () => S.pinsDialog(c) }, '📌'),
+        B.h('button.icon-btn', { title: 'Members', onclick: () => S.membersDialog(S.serverOf(c)) }, '👥'),
+      );
+      return;
+    }
     S.head.replaceChildren(
       B.h('div.ch-big', thread ? '🧵' : c.type === 'announcement' ? '📣' : '#'),
       B.h('div.who', B.h('div.title', c.name), B.h('div.sub', c.topic || (thread ? 'Thread' : S.serverOf(c)?.name || ''))),
       thread ? B.h('button.icon-btn', { title: 'Back to channel', onclick: () => S.openChannel(c.parentId) }, '↩') : B.h('button.icon-btn', { title: 'Threads', onclick: () => S.threadsDialog(c) }, '🧵'),
       B.h('button.icon-btn', { title: 'Pinned messages', onclick: () => S.pinsDialog(c) }, '📌'),
       B.h('button.icon-btn', { title: 'Members', onclick: () => S.membersDialog(S.serverOf(c)) }, '👥'),
+    );
+  },
+
+  /** From the voice panel: open the server and the voice channel you're in. */
+  showVoice(channelId) {
+    const S = B.servers;
+    const c = S.channel(channelId);
+    if (!c) return;
+    if (S.mode !== 'servers') S.setMode('servers');
+    S.openServer = c.serverId;
+    S.openChannel(channelId);
+  },
+
+  /**
+   * The voice stage: a tile per person (camera or avatar) and one per screen share.
+   * Click a tile to make it big. Tiles are kept between redraws so video never flickers.
+   */
+  renderStage() {
+    const S = B.servers;
+    const el = S.stageEl;
+    const c = S.channel(S.activeChannel);
+    if (!el || !c || c.type !== 'voice') return;
+    const s = S.serverOf(c);
+    const st = B.calls.state;
+    const inHere = st?.voice === c.id;
+    const flags = new Map((c.voiceMembers || []).map((v) => [v.id, v]));
+
+    if (!inHere) {
+      const here = (c.voiceMembers || []).map((v) => S.member(c.serverId, v.id)).filter(Boolean);
+      S.tiles = new Map();
+      fill(el, B.h('div.stage-empty',
+        B.h('div.ch-big', '🔊'),
+        B.h('h2.brico', c.name),
+        B.h('div', here.length ? here.map((m) => S.shown(m)).join(', ') + (here.length === 1 ? ' is in here' : ' are in here') : 'Nobody’s in here yet.'),
+        B.h('div.stage-faces', here.map((m) => B.avatar(m.user.displayName, m.user.avatar, 56))),
+        has(c.permissions, P.CONNECT) ? B.h('button.btn', { onclick: () => B.calls.joinVoice(c, `${c.name} · ${s?.name || ''}`) }, 'Join voice') : B.h('div.system', "You can't join this one."),
+      ));
+      return;
+    }
+
+    const me = B.store.me;
+    const myFlags = { muted: st.muted, video: !!B.calls.camStream, screen: !!B.calls.screenStream };
+    const entries = [];
+    if (B.calls.screenStream) entries.push({ key: 'me-screen', name: 'Your screen', screen: true, stream: B.calls.screenStream, mine: true });
+    for (const person of st.participants.values()) {
+      const p = B.calls.peers.get(person.id);
+      const f = flags.get(person.id) || {};
+      if (f.screen && p) entries.push({ key: `s${person.id}`, name: `${S.shown(S.member(c.serverId, person.id)) || person.displayName}'s screen`, screen: true, stream: p.screen });
+    }
+    entries.push({ key: 'me', name: S.shown(S.member(c.serverId, me.id)) || me.displayName, user: me, stream: B.calls.camStream, video: myFlags.video, muted: myFlags.muted, mine: true });
+    for (const person of st.participants.values()) {
+      const p = B.calls.peers.get(person.id);
+      const f = flags.get(person.id) || {};
+      entries.push({ key: `u${person.id}`, name: S.shown(S.member(c.serverId, person.id)) || person.displayName, user: person, stream: p?.cam, video: !!f.video, muted: !!f.muted });
+    }
+    if (S.focus && !entries.some((e) => e.key === S.focus)) S.focus = null;
+    // Someone goes live and nothing's focused: show their screen big, like Discord.
+    if (!S.focus) S.focus = entries.find((e) => e.screen && !e.mine)?.key || null;
+
+    const tile = (e) => {
+      let t = S.tiles.get(e.key);
+      if (!t) {
+        const v = B.h('video', { autoplay: true, playsInline: true, muted: true });
+        t = { el: B.h('div.vtile', { onclick: () => { S.focus = S.focus === e.key ? null : e.key; S.renderStage(); }, ondblclick: () => t.el.requestFullscreen?.().catch(() => {}) }), v, face: null, label: B.h('div.vlabel') };
+        S.tiles.set(e.key, t);
+      }
+      const showVideo = e.screen || (e.video && e.stream?.getVideoTracks().length);
+      t.el.className = 'vtile' + (e.screen ? ' screen' : '') + (S.focus === e.key ? ' focused' : '') + (e.mine && !e.screen ? ' mine' : '');
+      if (showVideo) {
+        if (t.v.srcObject !== e.stream) t.v.srcObject = e.stream;
+        if (t.v.paused) t.v.play().catch(() => {});
+      }
+      const face = showVideo ? t.v : (t.face ||= B.h('div.vface', B.avatar(e.user?.displayName || '?', e.user?.avatar, 72)));
+      fill(t.label, e.screen ? B.h('span.live-badge', 'LIVE') : null, B.h('span', e.name), e.muted ? B.h('span', ' 🔇') : null);
+      const full = B.h('button.vfull', { title: 'Full screen', onclick: (ev) => { ev.stopPropagation(); t.el.requestFullscreen?.().catch(() => {}); } }, '⛶');
+      t.el.replaceChildren(face, t.label, full);
+      return t.el;
+    };
+    for (const key of [...S.tiles.keys()]) if (!entries.some((e) => e.key === key)) S.tiles.delete(key);
+
+    const focused = entries.find((e) => e.key === S.focus);
+    const rest = entries.filter((e) => e !== focused);
+    const cols = rest.length <= 1 ? 1 : rest.length <= 4 ? 2 : 3;
+    const controls = B.h('div.stage-controls',
+      B.h('button.icon-btn' + (st.muted ? '.off' : ''), { title: st.muted ? 'Unmute' : 'Mute', onclick: () => B.calls.toggleMute() }, st.muted ? '🔇' : '🎙'),
+      B.h('button.icon-btn' + (B.calls.camStream ? '.on' : ''), { title: B.calls.camStream ? 'Turn camera off' : 'Turn camera on', onclick: () => B.calls.toggleVoiceCamera() }, '📷'),
+      B.h('button.btn' + (B.calls.screenStream ? '.pink' : '.white'), { onclick: () => (B.calls.screenStream ? B.calls.stopScreen() : B.calls.screenPicker()) },
+        B.calls.screenStream ? 'Stop sharing' : '🖥 Share screen'),
+      B.calls.screenStream && B.calls.screenQuality ? B.h('span.stage-q', `${B.calls.screenQuality.res === 'source' ? 'Source' : B.calls.screenQuality.res + 'p'} · ${B.calls.screenQuality.fps} fps`) : null,
+      B.h('button.icon-btn.end', { title: 'Leave voice', onclick: () => B.calls.hangUp() }, '✆'));
+    fill(el,
+      focused ? B.h('div.stage-focus', tile(focused)) : null,
+      B.h('div.stage-grid' + (focused ? '.strip' : ''), { style: focused ? undefined : { gridTemplateColumns: `repeat(${cols}, 1fr)` } }, rest.map(tile)),
+      controls,
     );
   },
 

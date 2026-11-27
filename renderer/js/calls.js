@@ -104,7 +104,7 @@ B.calls = {
     const st = B.calls.state;
     st.muted = !st.muted;
     B.calls.local?.getAudioTracks().forEach((t) => (t.enabled = !st.muted));
-    if (st.voice && st.callId) B.realtime.send({ type: 'voice.update', muted: st.muted });
+    if (st.voice) B.calls.sendVoiceFlags();
     B.calls.render();
   },
 
@@ -146,7 +146,7 @@ B.calls = {
           // A voice channel with nobody else in it is still "connected": you're just early.
           st.status = st.participants.size ? 'connecting' : 'active';
           st.answeredAt = st.answeredAt || Date.now();
-          if (st.muted) B.realtime.send({ type: 'voice.update', muted: true });
+          B.calls.sendVoiceFlags();
         } else st.status = st.participants.size ? 'connecting' : 'ringing';
         if (st.participants.size) B.calls.stopRing();
         B.calls.render();
@@ -213,7 +213,9 @@ B.calls = {
   peer(userId) {
     const existing = B.calls.peers.get(userId);
     if (existing) return existing.ready;
-    const p = { userId, pc: null, remoteSet: false, pending: [], stream: new MediaStream() };
+    // stream: their voice (and in a normal call, their video). In voice channels, camera and
+    // screen share arrive in their own slots and go into cam / screen.
+    const p = { userId, pc: null, remoteSet: false, pending: [], stream: new MediaStream(), cam: new MediaStream(), screen: new MediaStream() };
     p.ready = (async () => {
       const pc = new RTCPeerConnection({ iceServers: await B.calls.iceServers() });
       p.pc = pc;
@@ -222,7 +224,11 @@ B.calls = {
         if (e.candidate) B.calls.send(userId, { type: 'candidate', candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex });
       };
       pc.ontrack = (e) => {
-        p.stream.addTrack(e.track);
+        if (B.calls.state?.voice && e.track.kind === 'video') {
+          // Slot order is fixed in voice channels: first video = camera, second = screen.
+          const vids = pc.getTransceivers().filter((t) => t.receiver.track?.kind === 'video');
+          (vids.indexOf(e.transceiver) === 1 ? p.screen : p.cam).addTrack(e.track);
+        } else p.stream.addTrack(e.track);
         B.calls.render();
       };
       pc.oniceconnectionstatechange = () => {
@@ -251,7 +257,11 @@ B.calls = {
 
   async offer(userId) {
     const p = await B.calls.peer(userId);
-    const offer = await p.pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: !!B.calls.state?.video });
+    const voice = !!B.calls.state?.voice;
+    if (voice) B.calls.voiceSlots(p, true);
+    // The old offerToReceive* options would flip voice channels' video slots to send-only,
+    // so voice uses its slots' own directions instead.
+    const offer = await p.pc.createOffer(voice ? {} : { offerToReceiveAudio: true, offerToReceiveVideo: !!B.calls.state?.video });
     await p.pc.setLocalDescription(offer);
     B.calls.send(userId, { type: 'offer', sdp: offer.sdp });
   },
@@ -262,12 +272,15 @@ B.calls = {
       if (data.type === 'offer') {
         await pc.setRemoteDescription({ type: 'offer', sdp: data.sdp });
         B.calls.flush(p);
+        if (B.calls.state?.voice) B.calls.voiceSlots(p, false);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         B.calls.send(from, { type: 'answer', sdp: answer.sdp });
+        if (B.calls.state?.voice) B.calls.applyEncodings(p);
       } else if (data.type === 'answer') {
         await pc.setRemoteDescription({ type: 'answer', sdp: data.sdp });
         B.calls.flush(p);
+        if (B.calls.state?.voice) B.calls.applyEncodings(p);
       } else if (data.type === 'candidate') {
         const c = { candidate: data.candidate, sdpMid: data.sdpMid, sdpMLineIndex: data.sdpMLineIndex };
         if (p.remoteSet) await pc.addIceCandidate(c);
@@ -301,6 +314,9 @@ B.calls = {
     for (const id of [...B.calls.peers.keys()]) B.calls.closePeer(id);
     B.calls.local?.getTracks().forEach((t) => t.stop());
     B.calls.local = null;
+    B.calls.stopCam?.(true);
+    B.calls.stopScreen?.(true);
+    B.calls.audioBox?.replaceChildren();
     B.calls.ice = null;
     clearInterval(B.calls.timer);
     B.calls.timer = null;
@@ -364,7 +380,11 @@ B.calls = {
     }
     if (st.status === 'active' && !B.calls.timer) B.calls.timer = setInterval(() => B.calls.renderStatus(), 1000);
 
-    if (st.voice) return B.calls.renderVoice();
+    if (st.voice) {
+      B.calls.renderVoice();
+      B.servers?.renderStage?.();
+      return;
+    }
     const el = B.calls.el;
     const streams = [...B.calls.peers.values()];
     const hasRemoteVideo = st.video && streams.some((p) => p.stream.getVideoTracks().length);
@@ -422,45 +442,48 @@ B.calls = {
     const el = B.calls.el;
     el.className = 'call voice-panel chunky';
     const people = [...st.participants.values()];
+    const live = !!B.calls.screenStream;
     el.replaceChildren(
       B.h('div.vp-top',
         B.h('span.vp-ico', '🔊'),
-        B.h('div.vp-what', B.h('b', st.status === 'active' ? 'Voice connected' : 'Connecting…'), B.h('span', st.peerName)),
+        B.h('div.vp-what', { title: 'Open the voice channel', style: { cursor: 'pointer' }, onclick: () => B.servers?.showVoice?.(st.voice) },
+          B.h('b', st.status === 'active' ? (live ? 'You’re live' : 'Voice connected') : 'Connecting…'), B.h('span', st.peerName))),
+      B.h('div.vp-buttons',
         B.h('button.icon-btn' + (st.muted ? '.off' : ''), { title: st.muted ? 'Unmute' : 'Mute', onclick: () => B.calls.toggleMute() }, st.muted ? '🔇' : '🎙'),
+        B.h('button.icon-btn' + (B.calls.camStream ? '.on' : ''), { title: B.calls.camStream ? 'Turn camera off' : 'Turn camera on', onclick: () => B.calls.toggleVoiceCamera() }, '📷'),
+        B.h('button.icon-btn' + (live ? '.on' : ''), { title: live ? 'Stop sharing' : 'Share your screen', onclick: () => (live ? B.calls.stopScreen() : B.calls.screenPicker()) }, '🖥'),
+        B.h('button.icon-btn', { title: 'Open the voice channel', onclick: () => B.servers?.showVoice?.(st.voice) }, '⤢'),
         B.h('button.icon-btn.end', { title: 'Leave voice', onclick: () => B.calls.hangUp() }, '✆')),
-      B.h('div.vp-people', people.length ? people.map((p) => B.h('span.vp-person', { title: p.displayName }, B.avatar(p.displayName, p.avatar, 26))) : B.h('span.vp-alone', "Just you so far")),
+      B.h('div.vp-people', people.length ? people.map((p) => B.h('span.vp-person', { title: p.displayName }, B.avatar(p.displayName, p.avatar, 26))) : B.h('span.vp-alone', 'Just you so far')),
       B.h('div.status', B.calls.statusText()),
-      // Audio from everyone else plays through hidden elements.
-      ...[...B.calls.peers.values()].map((p) => B.calls.media(p.stream, true)),
     );
+    B.calls.syncAudio();
   },
 
   /**
-   * Settings changed mid-call: swap in the new mic/camera without dropping anyone.
-   * replaceTrack keeps the connections as they are, so nobody has to reconnect.
+   * Voice channels: everyone's voice plays through hidden elements that stay put between
+   * redraws, so audio never blips when the screen updates.
    */
-  async applyDeviceChange() {
-    const st = B.calls.state;
-    const old = B.calls.local;
-    if (!st || !old) return;
-    let fresh;
-    try {
-      fresh = await B.devices.open(!!old.getVideoTracks().length);
-    } catch {
-      return B.toast("Couldn't switch to that device");
+  syncAudio() {
+    if (!B.calls.audioBox) {
+      B.calls.audioBox = B.h('div', { style: { display: 'none' } });
+      document.body.append(B.calls.audioBox);
     }
+    const box = B.calls.audioBox;
+    const want = new Set();
     for (const p of B.calls.peers.values()) {
-      for (const sender of p.pc?.getSenders() || []) {
-        const kind = sender.track?.kind;
-        const t = kind && fresh.getTracks().find((x) => x.kind === kind);
-        if (t) await sender.replaceTrack(t).catch(() => {});
+      const key = 'a' + p.userId;
+      want.add(key);
+      let a = box.querySelector(`[data-key="${key}"]`);
+      if (!a) {
+        a = B.h('audio', { autoplay: true });
+        a.dataset.key = key;
+        B.devices.applySpeaker(a);
+        box.append(a);
       }
+      if (a.srcObject !== p.stream) a.srcObject = p.stream;
     }
-    fresh.getAudioTracks().forEach((t) => (t.enabled = !st.muted));
-    fresh.getVideoTracks().forEach((t) => (t.enabled = st.cameraOn !== false));
-    B.calls.local = fresh;
-    old.getTracks().forEach((t) => t.stop());
-    B.calls.render();
+    for (const a of [...box.children]) if (!want.has(a.dataset.key)) a.remove();
   },
 
   /** A <video> (or hidden one for audio) playing a stream. */

@@ -12,6 +12,12 @@ B.devices = {
       echo: p.echo !== false,
       autoGain: p.autoGain !== false,
       gate: typeof p.gate === 'number' ? p.gate : 0.035, // how loud you need to be to get through on Strong
+      // Voice channels: camera and screen share quality, like Discord's.
+      camRes: ['360', '720', '1080'].includes(p.camRes) ? p.camRes : '720',
+      camFps: [15, 30].includes(p.camFps) ? p.camFps : 30,
+      screenRes: ['720', '1080', 'source'].includes(p.screenRes) ? p.screenRes : '1080',
+      screenFps: [15, 30, 60].includes(p.screenFps) ? p.screenFps : 30,
+      screenAudio: !!p.screenAudio,
     };
   },
   save(p) {
@@ -155,7 +161,14 @@ B.devices = {
     let test = null;
     let camStream = null;
     let raf = 0;
-    const current = () => ({ mic: mic.value || 'default', speaker: speaker.value || 'default', camera: camera.value, noise, echo: echo.checked, autoGain: autoGain.checked, gate: Number(gate.value) });
+    let camRes = p.camRes;
+    let camFps = p.camFps;
+    const camQuality = B.h('div.filters', { style: { padding: 0, flexWrap: 'wrap' } });
+    const drawCamQuality = () => camQuality.replaceChildren(
+      ...[['360', '360p'], ['720', '720p'], ['1080', '1080p']].map(([k, l]) => B.h('button.chip' + (camRes === k ? '.on' : ''), { onclick: () => { camRes = k; drawCamQuality(); } }, l)),
+      ...[15, 30].map((f) => B.h('button.chip' + (camFps === f ? '.on' : ''), { onclick: () => { camFps = f; drawCamQuality(); } }, `${f} fps`)));
+    drawCamQuality();
+    const current = () => ({ ...p, mic: mic.value || 'default', speaker: speaker.value || 'default', camera: camera.value, noise, echo: echo.checked, autoGain: autoGain.checked, gate: Number(gate.value), camRes, camFps });
     const stopTest = () => {
       cancelAnimationFrame(raf);
       test?.stream.getTracks().forEach((t) => t.stop());
@@ -230,7 +243,9 @@ B.devices = {
       B.h('label.pick-row', autoGain, 'Automatically adjust mic volume'),
       B.h('label', 'Speaker'),
       B.h('div', { style: { display: 'flex', gap: '8px' } }, speaker, B.h('button.btn.white', { onclick: playTest }, 'Test')),
-      B.h('label', 'Camera'), camera, preview, camNote), [
+      B.h('label', 'Camera'), camera, preview, camNote,
+      B.h('label', 'Camera quality in voice channels'), camQuality,
+      B.h('div.hint', "Screen share quality is picked each time you go live.")), [
       ['Cancel', 'white', () => { stopTest(); camStream?.getTracks().forEach((t) => t.stop()); }],
       ['Save', '', async () => {
         stopTest();
