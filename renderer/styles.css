@@ -416,3 +416,27 @@ body:has(.voice-panel) .server-side, body:has(.voice-panel) .chat-list { padding
 .swatch-pick::-webkit-color-swatch-wrapper { padding: 0; }
 .swatch-pick::-webkit-color-swatch { border: none; border-radius: 50%; }
 .hint { font-size: 12.5px; color: var(--muted); margin: 0 0 6px; }
+
+/* ───────── custom emojis, GIFs and likes in servers ───────── */
+img.cemoji { display: inline-block; vertical-align: -5px; object-fit: contain; }
+.srv-msg .text img.cemoji[style*="48px"] { vertical-align: middle; margin: 2px 1px; }
+.reaction img.cemoji { vertical-align: -4px; }
+.picker .grid.emoji button.custom { display: flex; align-items: center; justify-content: center; }
+.picker .cat.with-link { display: flex; justify-content: space-between; align-items: center; }
+.picker .cat.with-link a { font-weight: 800; color: var(--purple, #5B4BFF); text-decoration: none; text-transform: none; }
+.quick button img.cemoji { vertical-align: middle; }
+.composer .row-in .picker-btn { flex: none; align-self: flex-end; }
+.composer .row-in .gif-btn { font-size: 12px; font-weight: 900; letter-spacing: .5px; }
+.heart-pop { position: fixed; pointer-events: none; z-index: 9999; font-size: 42px; transform: translate(-50%, -50%) scale(.4); animation: heartPop .8s ease-out forwards; }
+@keyframes heartPop { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.4); } 25% { opacity: 1; transform: translate(-50%, -60%) scale(1.15); } 60% { opacity: 1; transform: translate(-50%, -70%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -110%) scale(.9); } }
+
+.ce-help { color: var(--muted); margin: 0 0 10px; }
+.ce-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.ce-count { font-weight: 800; }
+.ce-status { color: var(--muted); min-height: 18px; font-size: 13px; }
+.ce-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; max-height: 50vh; overflow-y: auto; padding: 4px 6px 8px 2px; }
+.ce-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px 8px; border-radius: 14px; background: var(--card); }
+.ce-item .ce-name { width: 100%; text-align: center; padding: 4px 6px; font-size: 13px; }
+.ce-item .ce-badge { position: absolute; top: 6px; left: 6px; font-size: 10px; font-weight: 900; background: var(--yellow, #FFD23F); color: #111; border-radius: 6px; padding: 1px 5px; }
+.ce-item .ce-del { position: absolute; top: 2px; right: 2px; }
+.ce-empty { grid-column: 1 / -1; color: var(--muted); padding: 20px; text-align: center; }

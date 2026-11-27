@@ -136,6 +136,7 @@ B.servers = {
     const S = B.servers;
     const map = new Map((S.messages.get(channelId) || []).map((m) => [m.id, m]));
     for (const m of incoming) {
+      B.cemoji?.remember(m.emojis);
       if (m.clientId) for (const [k, v] of map) if (v.pending && v.clientId === m.clientId) map.delete(k);
       map.set(m.id, m);
     }
@@ -308,13 +309,13 @@ B.servers = {
 
   /** Mention tokens back to readable names. */
   plain(body, serverId) {
-    return String(body || '').replace(/<@(\d+)>/g, (_, id) => '@' + (B.servers.member(serverId, Number(id))?.user.username || 'someone'));
+    return B.cemoji.plain(body).replace(/<@(\d+)>/g, (_, id) => '@' + (B.servers.member(serverId, Number(id))?.user.username || 'someone'));
   },
 
   async send(channelId, text, replyTo) {
     const S = B.servers;
     const c = S.channel(channelId);
-    const body = S.withMentions(c.serverId, text.trim());
+    const body = B.cemoji.expand(S.withMentions(c.serverId, text.trim()));
     if (!body) return;
     const me = B.store.me;
     const local = {
@@ -491,6 +492,7 @@ B.servers = {
       has(p, P.CREATE_INVITE) ? ['🔗', 'Invite people', () => S.inviteDialog(s)] : null,
       ['👥', 'Members', () => S.membersDialog(s)],
       ['🪪', 'Edit server profile', () => B.profiles.editServer(s)],
+      ['😎', 'Your emojis', () => B.cemoji.manage()],
       has(p, P.MANAGE_CHANNELS) ? ['＋', 'New channel', () => S.channelDialog(s, null)] : null,
       has(p, P.MANAGE_SERVER) || has(p, P.MANAGE_ROLES) ? ['⚙️', 'Server settings', () => S.settingsDialog(s)] : null,
       ['✓', 'Mark as read', () => B.api.post(`/api/servers/${s.id}/read`).then((x) => { S.servers.set(x.id, x); S.changed(); }).catch((e) => B.toast(e.message))],
@@ -528,6 +530,8 @@ B.servers = {
     const S = B.servers;
     S.activeChannel = id;
     S.replyTo = null;
+    S.pendingGif = null;
+    S.closePicker?.();
     S.editing = null;
     B.ui.closeMenu();
     if (S.mode === 'servers') S.renderSide();
@@ -759,12 +763,16 @@ B.servers = {
     const me = B.store.me.id;
     const myRoles = s.me?.roleIds || [];
     const out = [];
-    const re = /<@(\d+)>|<@&(\d+)>|<#(\d+)>|@everyone|@here|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])/g;
+    const re = /<@(\d+)>|<@&(\d+)>|<#(\d+)>|@everyone|@here|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|<(a?):([A-Za-z0-9_]{2,32}):(\d{1,12})>/g;
+    const big = B.cemoji.onlyEmojis(body);
     let last = 0;
     for (const m of body.matchAll(re)) {
       if (m.index > last) out.push(body.slice(last, m.index));
       if (m[4]) out.push(B.h('a', { href: m[4], target: '_blank', rel: 'noreferrer' }, m[4]));
-      else {
+      else if (m[7]) {
+        const e = B.cemoji.byId.get(Number(m[7]));
+        out.push(e ? B.cemoji.img(e, big ? 48 : 22) : `:${m[6]}:`);
+      } else {
         let label;
         let mine = false;
         if (m[1]) { const id = Number(m[1]); label = '@' + S.shown(S.member(s.id, id)); mine = id === me; }
@@ -797,6 +805,14 @@ B.servers = {
     const quoted = m.replyTo ? byId.get(m.replyTo) : null;
     const row = B.h('div.srv-msg' + (grouped ? '.grouped' : '') + (pingsMe && m.author?.id !== me ? '.pinged' : '') + (m.pending ? '.pending' : '') + (m.failed ? '.failed' : ''), {
       oncontextmenu: (e) => { e.preventDefault(); S.messageMenu(e.clientX, e.clientY, s, c, m); },
+      // Double-click to like, same as in chats.
+      ondblclick: (e) => {
+        if (m.pending || m.failed || e.target.closest('button, a, input, img.media-img, .clickable')) return;
+        window.getSelection()?.removeAllRanges();
+        const liked = m.reactions.find((r) => r.emoji === '❤️')?.userIds.includes(B.store.me.id);
+        S.react(m, '❤️').catch((err) => B.toast(err.message));
+        if (!liked) S.heartBurst(e);
+      },
     },
     B.h('div.gutter', grouped ? B.h('span.hover-time', B.clock(m.createdAt)) : B.h('span.clickable', {
       title: 'View profile', onclick: (e) => m.author && B.profiles.open(s.id, m.author.id, e),
@@ -813,12 +829,13 @@ B.servers = {
         : B.h('a.file', { href: B.api.mediaUrl(a.id), target: '_blank' }, B.h('span.ico', '📎'), a.filename || 'file'))),
       m.reactions?.length ? B.h('div.srv-reactions', m.reactions.map((r) => B.h('button.reaction' + (r.userIds.includes(me) ? '.me' : ''), {
         onclick: () => S.react(m, r.emoji).catch((e) => B.toast(e.message)),
-      }, `${r.emoji} ${r.userIds.length}`))) : null,
+        title: B.cemoji.parse(r.emoji) ? `:${B.cemoji.parse(r.emoji).name}:` : r.emoji,
+      }, B.cemoji.label(r.emoji, 18), ` ${r.userIds.length}`))) : null,
       m.failed ? B.h('div.fail-line', "Didn't send. ",
         B.h('a', { href: '#', onclick: (e) => { e.preventDefault(); m.failed = false; m.pending = true; S.renderMessages(); S.deliver(m); } }, 'Try again'), ' · ',
         B.h('a', { href: '#', onclick: (e) => { e.preventDefault(); S.messages.set(c.id, (S.messages.get(c.id) || []).filter((x) => x !== m)); S.renderMessages(); } }, 'Delete')) : null),
     m.pending || m.failed ? null : B.h('div.hover-bar.srv-bar',
-      B.h('button', { title: 'React', onclick: (e) => B.ui.emojiPopup(e.clientX - 380, e.clientY, (em) => S.react(m, em).catch((err) => B.toast(err.message))) }, '😀'),
+      B.h('button', { title: 'React', onclick: (e) => B.ui.emojiPopup(e.clientX - 380, e.clientY, (em) => S.react(m, em).catch((err) => B.toast(err.message)), { custom: true }) }, '😀'),
       has(c.permissions, P.SEND_MESSAGES) ? B.h('button', { title: 'Reply', onclick: () => S.reply(m) }, '↩') : null,
       B.h('button', { title: 'More', onclick: (e) => S.messageMenu(e.clientX - 200, e.clientY, s, c, m) }, '⋯')));
     return row;
@@ -831,9 +848,9 @@ B.servers = {
     const mine = m.author?.id === me;
     const p = c.permissions;
     const recent = JSON.parse(localStorage.getItem('recentReactions') || '[]');
-    const quick = [...new Set([...recent, '👍', '😂', '❤️', '🔥', '😮', '😢'])].slice(0, 6);
-    const header = B.h('div.quick', quick.map((e) => B.h('button', { title: e, onclick: () => { B.ui.closeMenu(); S.react(m, e).catch((err) => B.toast(err.message)); } }, e)),
-      B.h('button', { title: 'More emojis', onclick: () => { B.ui.closeMenu(); B.ui.emojiPopup(x, y, (e) => S.react(m, e).catch((err) => B.toast(err.message))); } }, '➕'));
+    const quick = [...new Set([...recent.filter((e) => !B.cemoji.parse(e) || B.cemoji.byId.has(B.cemoji.parse(e).id)), '👍', '😂', '❤️', '🔥', '😮', '😢'])].slice(0, 6);
+    const header = B.h('div.quick', quick.map((e) => B.h('button', { title: B.cemoji.plain(e), onclick: () => { B.ui.closeMenu(); S.react(m, e).catch((err) => B.toast(err.message)); } }, B.cemoji.label(e, 22))),
+      B.h('button', { title: 'More emojis', onclick: () => { B.ui.closeMenu(); B.ui.emojiPopup(x, y, (e) => S.react(m, e).catch((err) => B.toast(err.message)), { custom: true }); } }, '➕'));
     B.ui.menu(x, y, [
       has(p, P.SEND_MESSAGES) ? ['↩', 'Reply', () => S.reply(m)] : null,
       m.body ? ['📋', 'Copy text', () => navigator.clipboard.writeText(S.plain(m.body, s.id))] : null,
@@ -869,9 +886,10 @@ B.servers = {
 
   // ───────────── composer ─────────────
 
-  renderComposer() {
+  renderComposer({ keepText = false } = {}) {
     const S = B.servers;
     const el = S.composerEl;
+    const kept = keepText ? el?.querySelector('textarea')?.value : null;
     const c = S.channel(S.activeChannel);
     if (!el || !c) return;
     const s = S.serverOf(c);
@@ -889,8 +907,24 @@ B.servers = {
         ? B.h('div.banner.chunky', B.h('span', '↩'), B.h('div.what', B.h('b', `Replying to ${S.shown(S.replyTo.author)}`), B.h('span', S.plain(S.replyTo.body, c.serverId))), B.h('button.icon-btn.flat', { onclick: () => { S.replyTo = null; S.renderComposer(); } }, '✕'))
         : null;
     if (S.editing) box.value = S.plain(S.editing.body, c.serverId);
+    else if (kept) box.value = kept;
+    const gifBit = S.pendingGif && !S.editing
+      ? B.h('div.pending-gif', B.h('img', { src: S.pendingGif.preview || S.pendingGif.url, alt: 'GIF' }),
+        B.h('button.icon-btn', { title: 'Remove GIF', onclick: () => { S.pendingGif = null; S.renderComposer({ keepText: true }); } }, '✕'))
+      : null;
+    if (gifBit) box.placeholder = 'Add a message, or just send it…';
     const send = async () => {
       const text = box.value;
+      if (S.pendingGif && !S.editing) {
+        const gif = S.pendingGif;
+        const reply = S.replyTo?.id;
+        S.pendingGif = null;
+        S.replyTo = null;
+        box.value = '';
+        S.renderComposer();
+        S.sendGif(c.id, gif, text, reply);
+        return;
+      }
       if (!text.trim()) return;
       box.value = '';
       suggest.replaceChildren();
@@ -900,7 +934,7 @@ B.servers = {
         S.editing = null;
         S.renderComposer();
         try {
-          const u = await B.api.patch(`/api/channel-messages/${m.id}`, { body: S.withMentions(c.serverId, text.trim()) });
+          const u = await B.api.patch(`/api/channel-messages/${m.id}`, { body: B.cemoji.expand(S.withMentions(c.serverId, text.trim())) });
           S.put(c.id, [u]);
           S.renderMessages();
         } catch (e) { B.toast(e.message); }
@@ -936,14 +970,113 @@ B.servers = {
     });
     box.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
-      if (e.key === 'Escape' && (S.editing || S.replyTo)) { S.editing = null; S.replyTo = null; S.renderComposer(); }
+      if (e.key === 'Escape' && (S.editing || S.replyTo || S.pendingGif)) { S.editing = null; S.replyTo = null; S.pendingGif = null; S.renderComposer({ keepText: true }); }
       if (e.key === 'ArrowUp' && !box.value) {
         const last = [...(S.messages.get(c.id) || [])].reverse().find((m) => m.author?.id === B.store.me.id && !m.pending && !m.failed);
         if (last) { e.preventDefault(); S.edit(last); }
       }
     });
-    fill(el, banner, suggest, B.h('div.row-in', box, B.h('button.btn.send', { onclick: send }, S.editing ? 'Save' : 'Send')));
+    const gifsOn = B.store.serverInfo?.gifs !== false;
+    fill(el, banner, gifBit, suggest, B.h('div.row-in',
+      B.h('button.icon-btn.picker-btn', { title: 'Emoji', onclick: (e) => S.togglePicker(e.currentTarget, 'emoji') }, '😀'),
+      gifsOn && !S.editing ? B.h('button.icon-btn.picker-btn.gif-btn', { title: 'GIF', onclick: (e) => S.togglePicker(e.currentTarget, 'gifs') }, 'GIF') : null,
+      box, B.h('button.btn.send', { onclick: send }, S.editing ? 'Save' : 'Send')));
     setTimeout(() => { box.focus(); autosize(); }, 0);
+  },
+
+  /** A little heart that pops where you double-clicked. */
+  heartBurst(e) {
+    const h = B.h('div.heart-pop', { style: { left: e.clientX + 'px', top: e.clientY + 'px' } }, '❤️');
+    document.body.append(h);
+    setTimeout(() => h.remove(), 800);
+  },
+
+  // ───────────── emoji & GIF picker ─────────────
+
+  togglePicker(anchor, tab = 'emoji') {
+    const S = B.servers;
+    if (S.pickerEl) { const same = S.pickerTab === tab; S.closePicker(); if (same) return; }
+    const r = anchor.getBoundingClientRect();
+    const pop = B.h('div.popover.chunky.picker', { style: { left: Math.max(8, Math.min(r.left, window.innerWidth - 400)) + 'px', bottom: window.innerHeight - r.top + 10 + 'px' } });
+    S.pickerEl = pop;
+    document.body.append(pop);
+    setTimeout(() => document.addEventListener('mousedown', S.pickerOutside), 0);
+    S.showPickerTab(tab);
+  },
+
+  pickerOutside(e) {
+    const S = B.servers;
+    if (S.pickerEl && !S.pickerEl.contains(e.target) && !e.target.closest('.picker-btn')) S.closePicker();
+  },
+
+  closePicker() {
+    const S = B.servers;
+    S.pickerEl?.remove();
+    S.pickerEl = null;
+    document.removeEventListener('mousedown', S.pickerOutside);
+  },
+
+  showPickerTab(tab) {
+    const S = B.servers;
+    const pop = S.pickerEl;
+    if (!pop) return;
+    S.pickerTab = tab;
+    const gifsOn = B.store.serverInfo?.gifs !== false;
+    const tabs = B.h('div.tabs', B.h('button.chip' + (tab === 'emoji' ? '.on' : ''), { onclick: () => S.showPickerTab('emoji') }, '😀 Emoji'),
+      gifsOn ? B.h('button.chip' + (tab === 'gifs' ? '.on' : ''), { onclick: () => S.showPickerTab('gifs') }, 'GIF') : null);
+    const search = B.h('input.field', { placeholder: tab === 'gifs' ? 'Search GIFs' : 'Search emoji', style: { marginBottom: '8px' } });
+    const grid = B.h('div.grid.' + tab);
+    fill(pop, tabs, search, grid);
+    const box = () => S.composerEl?.querySelector('textarea');
+    if (tab === 'emoji') {
+      const draw = () => B.composer.emojiGrid(grid, search.value.trim().toLowerCase(), (e) => {
+        const t = box();
+        if (!t) return;
+        // Your own emojis go in as :name: and become the real thing when you send.
+        const ce = B.cemoji.parse(e);
+        const ins = ce ? `:${ce.name}: ` : e;
+        const at = t.selectionStart ?? t.value.length;
+        t.value = t.value.slice(0, at) + ins + t.value.slice(t.selectionEnd ?? at);
+        t.selectionStart = t.selectionEnd = at + ins.length;
+        t.dispatchEvent(new Event('input'));
+        t.focus();
+      }, { custom: true });
+      search.oninput = draw;
+      draw();
+    } else {
+      let timer;
+      const load = async () => {
+        grid.replaceChildren(B.h('div.cat', 'Loading…'));
+        try {
+          const r = await B.api.get('/api/gifs?q=' + encodeURIComponent(search.value.trim()));
+          grid.replaceChildren(...r.gifs.map((g) => B.h('img', { src: g.preview, alt: 'GIF', loading: 'lazy', onclick: () => {
+            S.pendingGif = g;
+            S.closePicker();
+            S.renderComposer({ keepText: true });
+          } })));
+          if (!r.gifs.length) grid.replaceChildren(B.h('div.cat', 'No GIFs found'));
+        } catch (e) {
+          grid.replaceChildren(B.h('div.cat', e.message));
+        }
+      };
+      search.oninput = () => { clearTimeout(timer); timer = setTimeout(load, 350); };
+      load();
+    }
+    setTimeout(() => search.focus(), 0);
+  },
+
+  async sendGif(channelId, gif, text, replyTo) {
+    const S = B.servers;
+    const c = S.channel(channelId);
+    const body = B.cemoji.expand(S.withMentions(c.serverId, (text || '').trim()));
+    try {
+      const m = await B.api.post(`/api/channels/${channelId}/gif`, { url: gif.url, body, replyTo: replyTo || undefined, clientId: B.uuid() });
+      S.put(channelId, [m]);
+      B.sounds.play('sent');
+      if (channelId === S.activeChannel) S.renderMessages();
+    } catch (e) {
+      B.toast(e.message);
+    }
   },
 
   reply(m) {

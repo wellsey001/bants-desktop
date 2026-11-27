@@ -29,6 +29,7 @@ B.ui = {
     B.ui.renderList();
     B.ui.openChat(null);
     B.servers.init();
+    B.cemoji.init();
     B.ui.applyMode();
 
     B.store.on((what, id) => {
@@ -304,13 +305,13 @@ B.ui = {
     ], { header });
   },
 
-  emojiPopup(x, y, onPick) {
+  emojiPopup(x, y, onPick, opts = {}) {
     B.ui.closeMenu();
     const search = B.h('input.field', { placeholder: 'Search emoji', style: { marginBottom: '8px' } });
     const grid = B.h('div.grid.emoji');
     const el = B.h('div.menu.chunky.picker', search, grid);
     const pick = (e) => { B.ui.closeMenu(); onPick(e); };
-    const draw = () => B.composer.emojiGrid(grid, search.value.trim().toLowerCase(), pick);
+    const draw = () => B.composer.emojiGrid(grid, search.value.trim().toLowerCase(), pick, opts);
     search.oninput = draw;
     draw();
     document.body.append(el);
@@ -472,7 +473,9 @@ B.ui = {
       B.h('label.pick-row', notif, 'Show notifications'),
       B.h('label.pick-row', sounds, 'Play sounds'),
       B.h('label.pick-row', boot, 'Start Bants when Windows starts (in the tray)'),
-      B.h('button.btn.white', { style: { margin: '6px 0 10px' }, onclick: () => B.devices.openSettings() }, '🎙 Voice & video…'),
+      B.h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', margin: '6px 0 10px' } },
+        B.h('button.btn.white', { onclick: () => B.devices.openSettings() }, '🎙 Voice & video…'),
+        B.h('button.btn.white', { onclick: () => B.cemoji.manage() }, '😎 Your emojis…')),
       B.h('p', { style: { fontSize: '12.5px', color: 'var(--muted)' } }, `Bants for Windows ${version} · ${B.api.server.replace(/^https?:\/\//, '')}`),
       B.h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
         B.h('button.btn.white', { onclick: async () => {

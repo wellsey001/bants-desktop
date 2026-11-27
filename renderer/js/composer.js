@@ -234,18 +234,30 @@ B.composer = {
     }
   },
 
-  /** Emoji grid with categories (or search results). Recent picks come first. */
-  emojiGrid(grid, query, onPick) {
+  /** Emoji grid with categories (or search results). Recent picks come first.
+   *  With { custom: true } (servers), your own emojis come first and picks are the <:name:id> text. */
+  emojiGrid(grid, query, onPick, { custom = false } = {}) {
     const cells = [];
-    const btn = ([e, name]) => B.h('button', { title: name, onclick: () => onPick(e) }, e);
+    const recentKey = custom ? 'recentEmojiSrv' : 'recentEmoji';
+    const btn = ([e, name]) => B.h('button', { title: name, dataset: { e }, onclick: () => onPick(e) }, e);
+    const cbtn = (ce) => B.h('button.custom', { title: `:${ce.name}:`, dataset: { e: B.cemoji.token(ce) }, onclick: () => onPick(B.cemoji.token(ce)) }, B.cemoji.img(ce, 26));
+    const mine = custom ? B.cemoji.mine : [];
     if (query) {
+      for (const ce of mine) if (ce.name.toLowerCase().includes(query)) cells.push(cbtn(ce));
       for (const [, items] of B.EMOJI) for (const it of items) if (it[1].includes(query)) cells.push(btn(it));
       if (!cells.length) cells.push(B.h('div.cat', 'Nothing found'));
     } else {
-      const recent = JSON.parse(localStorage.getItem('recentEmoji') || '[]');
-      if (recent.length) {
-        cells.push(B.h('div.cat', 'RECENT'));
-        recent.forEach((e) => cells.push(btn([e, ''])));
+      const recent = JSON.parse(localStorage.getItem(recentKey) || '[]');
+      const recentCells = recent.map((e) => {
+        const t = B.cemoji.parse(e);
+        if (!t) return btn([e, '']);
+        const ce = mine.find((x) => x.id === t.id);
+        return ce ? cbtn(ce) : null;
+      }).filter(Boolean);
+      if (recentCells.length) cells.push(B.h('div.cat', 'RECENT'), ...recentCells);
+      if (custom) {
+        cells.push(B.h('div.cat.with-link', 'YOUR EMOJIS', B.h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); B.ui.closeMenu?.(); B.composer.closePicker?.(); B.servers.closePicker?.(); B.cemoji.manage(); } }, mine.length ? 'Manage' : '＋ Add some')));
+        mine.forEach((ce) => cells.push(cbtn(ce)));
       }
       for (const [cat, items] of B.EMOJI) {
         cells.push(B.h('div.cat', cat.toUpperCase()));
@@ -255,9 +267,9 @@ B.composer = {
     grid.replaceChildren(...cells);
     grid.onclick = (e) => {
       const b = e.target.closest('button');
-      if (!b) return;
-      const recent = JSON.parse(localStorage.getItem('recentEmoji') || '[]');
-      localStorage.setItem('recentEmoji', JSON.stringify([b.textContent, ...recent.filter((x) => x !== b.textContent)].slice(0, 18)));
+      if (!b?.dataset.e) return;
+      const recent = JSON.parse(localStorage.getItem(recentKey) || '[]');
+      localStorage.setItem(recentKey, JSON.stringify([b.dataset.e, ...recent.filter((x) => x !== b.dataset.e)].slice(0, 18)));
     };
   },
 };
