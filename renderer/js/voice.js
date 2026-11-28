@@ -114,17 +114,31 @@ Object.assign(B.calls, {
 
   async toggleVoiceCamera() {
     if (B.calls.camStream) return B.calls.stopCam();
+    if (B.calls.camStarting) return;
     const prefs = B.devices.prefs;
     const [w, h] = CAM_RES[prefs.camRes] || CAM_RES[720];
+    const st = B.calls.state;
+    B.calls.camStarting = true;
+    const slow = setTimeout(() => B.toast('Waiting for your camera… If your browser is asking, allow it. If nothing comes up, reload the page.'), 3000);
+    let stream;
     try {
       const video = { width: { ideal: w }, height: { ideal: h } };
       if (prefs.camFps) video.frameRate = { ideal: prefs.camFps };
       if (prefs.camera) video.deviceId = { exact: prefs.camera };
-      B.calls.camStream = await B.devices.openCamera(video);
+      stream = await B.devices.openCamera(video);
     } catch (e) {
       console.warn('camera', e);
       return B.toast(B.devices.cameraError(e));
+    } finally {
+      clearTimeout(slow);
+      B.calls.camStarting = false;
     }
+    // Left the call while the camera was starting: don't leave it running.
+    if (!B.calls.state || B.calls.state !== st) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    B.calls.camStream = stream;
     const track = B.calls.camStream.getVideoTracks()[0];
     track.contentHint = 'motion';
     B.calls.fillSlot('camTx', track);

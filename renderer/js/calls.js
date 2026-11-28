@@ -96,7 +96,7 @@ B.calls = {
   hangUp(quiet = false) {
     const st = B.calls.state;
     if (!st) return;
-    if (st.callId) B.realtime.send({ type: 'call.end', callId: st.callId });
+    if (st.callId) B.realtime.sendSoon({ type: 'call.end', callId: st.callId });
     B.calls.finish(quiet ? null : st.voice ? 'Left voice' : st.answeredAt ? 'Call ended' : null);
   },
 
@@ -178,7 +178,7 @@ B.calls = {
       case 'call.ended': {
         if (!st || (st.callId && st.callId !== callId)) return;
         if (st.voice) {
-          B.calls.finish({ removed: 'You were removed from the voice channel', channel_deleted: 'The voice channel was deleted' }[ev.reason] || 'Left voice');
+          B.calls.finish({ removed: 'You were removed from the voice channel', channel_deleted: 'The voice channel was deleted', elsewhere: 'You joined from another device' }[ev.reason] || 'Left voice');
           break;
         }
         const text = { declined: st.group ? 'Nobody picked up' : `${st.peerName} is busy`, busy: `${st.peerName} is on another call`, missed: st.incoming ? null : 'No answer', answered_elsewhere: null, declined_elsewhere: null, cancelled: null }[ev.reason];
@@ -321,13 +321,15 @@ B.calls = {
   },
 
   finish(text) {
-    B.calls.stopRing();
-    for (const id of [...B.calls.peers.keys()]) B.calls.closePeer(id);
-    B.calls.local?.getTracks().forEach((t) => t.stop());
+    // Each clean-up step on its own: one failing must never leave you looking like you're still in.
+    const safely = (f) => { try { f(); } catch (e) { console.warn('call clean-up', e); } };
+    safely(() => B.calls.stopRing());
+    for (const id of [...B.calls.peers.keys()]) safely(() => B.calls.closePeer(id));
+    safely(() => B.calls.local?.getTracks().forEach((t) => t.stop()));
     B.calls.local = null;
-    B.calls.stopCam?.(true);
-    B.calls.stopScreen?.(true);
-    B.calls.audioBox?.replaceChildren();
+    safely(() => B.calls.stopCam?.(true));
+    safely(() => B.calls.stopScreen?.(true));
+    safely(() => B.calls.audioBox?.replaceChildren());
     B.calls.ice = null;
     clearInterval(B.calls.timer);
     B.calls.timer = null;

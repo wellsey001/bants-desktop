@@ -120,6 +120,8 @@ B.realtime = {
       try { ev = JSON.parse(e.data); } catch { return; }
       if (ev.type === 'ready') {
         B.realtime.connected = true;
+        // Things that couldn't be sent while the connection was down (like hanging up).
+        for (const m of B.realtime.later.splice(0)) ws.send(JSON.stringify(m));
         B.realtime.emit({ type: '_connected' });
       }
       B.realtime.emit(ev);
@@ -140,6 +142,13 @@ B.realtime = {
     B.realtime.attempt = 0;
     if (B.realtime.ws && B.realtime.ws.readyState > 1) B.realtime.ws = null;
     B.realtime.connect();
+  },
+
+  later: [],
+
+  /** Sends now, or as soon as the connection is back (for messages that mustn't get lost). */
+  sendSoon(obj) {
+    if (!B.realtime.send(obj)) B.realtime.later.push(obj);
   },
 
   send(obj) {
