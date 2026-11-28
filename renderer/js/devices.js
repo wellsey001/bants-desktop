@@ -43,6 +43,7 @@ B.devices = {
     if (video) {
       v = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
       if (p.camera) v.deviceId = { exact: p.camera };
+      else v.facingMode = { ideal: B.devices.facing };
     }
     return { audio, video: v };
   },
@@ -56,7 +57,7 @@ B.devices = {
     if (B.devices.insecure()) throw Object.assign(new Error(B.devices.INSECURE), { name: 'InsecureError' });
     const tries = [video];
     if (video.deviceId) tries.push({ ...video, deviceId: undefined });
-    tries.push({ deviceId: video.deviceId, width: { ideal: 1280 }, height: { ideal: 720 } });
+    tries.push({ deviceId: video.deviceId, facingMode: video.facingMode, width: { ideal: 1280 }, height: { ideal: 720 } });
     tries.push(true);
     let last;
     for (const v of tries) {
@@ -94,6 +95,10 @@ B.devices = {
    * Your microphone (and camera) as set in Settings. If a saved device has been
    * unplugged, falls back to the Windows default rather than failing the call.
    */
+  /** Phones: which way the camera faces. Browsers often pick the back camera unless asked. */
+  facing: 'user',
+  isPhone: () => window.matchMedia('(pointer: coarse)').matches && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent),
+
   INSECURE: 'Cameras and microphones only work on a secure (https) link. Use the bar at the top to switch.',
 
   /** Browsers hide cameras and mics on plain http addresses (like http://192.168.x.x). */

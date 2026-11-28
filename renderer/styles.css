@@ -342,6 +342,7 @@ body:has(.voice-panel) .server-side, body:has(.voice-panel) .chat-list { padding
 .vtile video { width: 100%; height: 100%; object-fit: cover; background: #000; }
 .vtile.screen video { object-fit: contain; }
 .vtile.mine video { transform: scaleX(-1); }
+.vtile.mine.rear video { transform: none; } /* the back camera isn't a mirror */
 .vtile:fullscreen { border-radius: 0; border: none; }
 .vlabel { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 6px; align-items: center; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 12.5px; font-weight: 700; padding: 3px 8px; border-radius: 8px; max-width: calc(100% - 16px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vfull { position: absolute; right: 8px; top: 8px; border: none; background: rgba(0, 0, 0, 0.55); color: #fff; border-radius: 8px; width: 30px; height: 30px; cursor: pointer; opacity: 0; font-size: 15px; }

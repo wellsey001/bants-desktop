@@ -12,6 +12,7 @@ const ICONS = {
   micOff: '<path d="M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3"/><path d="M5 11a7 7 0 0 0 11.2 5.6M19 11a7 7 0 0 1-.5 2.6M12 18v3M8 21h8M3 3l18 18"/>',
   cam: '<rect x="2.5" y="6.5" width="13" height="11" rx="2.5"/><path d="M15.5 10.5l6-3.5v10l-6-3.5z"/>',
   camOff: '<path d="M15.5 13v-4a2.5 2.5 0 0 0-2.5-2.5H9M5 6.5A2.5 2.5 0 0 0 2.5 9v6A2.5 2.5 0 0 0 5 17.5h8a2.5 2.5 0 0 0 2.3-1.5M15.5 10.5l6-3.5v10l-6-3.5M3 3l18 18"/>',
+  flip: '<path d="M4 9a8 8 0 0 1 14.3-3.3L20 8M20 4v4h-4M20 15a8 8 0 0 1-14.3 3.3L4 16M4 20v-4h4"/>',
   screen: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 13.5V7.5M9 10l3-3 3 3"/>',
   screenOff: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4M9 8l6 6M15 8l-6 6"/>',
   leave: '<path d="M3.5 14.5c4.7-4.6 12.3-4.6 17 0l-2.2 2.6-3.6-1.3v-2.4a10 10 0 0 0-5.4 0v2.4l-3.6 1.3z"/>',
@@ -33,6 +34,7 @@ B.voiceButtons = (compact) => {
   return [
     btn(st.muted ? '.active' : '', st.muted ? 'Unmute' : 'Mute', st.muted ? 'micOff' : 'mic', () => B.calls.toggleMute()),
     btn(cam ? '.active' : '', cam ? 'Turn camera off' : 'Turn camera on', cam ? 'cam' : 'camOff', () => B.calls.toggleVoiceCamera()),
+    cam && B.devices.isPhone() ? btn('', 'Flip camera', 'flip', () => B.calls.flipCamera()) : null,
     btn((live ? '.live' : '') + (compact ? '' : '.wide'), live ? 'Stop sharing' : 'Share your screen', live ? 'screenOff' : 'screen',
       () => (live ? B.calls.stopScreen() : B.calls.screenPicker()), live ? 'Stop sharing' : 'Share screen'),
     B.h('button.vc-btn', { title: 'Soundboard', onclick: (e) => B.vx.board(e.currentTarget) }, B.h('span', { style: { fontSize: compact ? '15px' : '18px' } }, '🔊'), !compact ? B.h('span', 'Sounds') : null),
@@ -112,6 +114,14 @@ Object.assign(B.calls, {
 
   // ───────────── camera ─────────────
 
+  /** Phones: switch between the front and back camera. */
+  async flipCamera() {
+    B.devices.facing = B.devices.facing === 'user' ? 'environment' : 'user';
+    if (!B.calls.camStream) return;
+    await B.calls.stopCam();
+    await B.calls.toggleVoiceCamera();
+  },
+
   async toggleVoiceCamera() {
     if (B.calls.camStream) return B.calls.stopCam();
     if (B.calls.camStarting) return;
@@ -125,6 +135,7 @@ Object.assign(B.calls, {
       const video = { width: { ideal: w }, height: { ideal: h } };
       if (prefs.camFps) video.frameRate = { ideal: prefs.camFps };
       if (prefs.camera) video.deviceId = { exact: prefs.camera };
+      else video.facingMode = { ideal: B.devices.facing };
       stream = await B.devices.openCamera(video);
     } catch (e) {
       console.warn('camera', e);

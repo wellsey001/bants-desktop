@@ -785,7 +785,7 @@ B.servers = {
         S.tiles.set(e.key, t);
       }
       const showVideo = e.screen || (e.video && e.stream?.getVideoTracks().length);
-      t.el.className = 'vtile' + (e.screen ? ' screen' : '') + (S.focus === e.key ? ' focused' : '') + (e.mine && !e.screen ? ' mine' : '');
+      t.el.className = 'vtile' + (e.screen ? ' screen' : '') + (S.focus === e.key ? ' focused' : '') + (e.mine && !e.screen ? ' mine' : '') + (e.mine && B.devices.facing === 'environment' ? ' rear' : '');
       if (!e.screen && e.user) t.el.dataset.speak = e.user.id; else delete t.el.dataset.speak;
       t.el.oncontextmenu = !e.screen && e.user ? (ev) => {
         ev.preventDefault();
