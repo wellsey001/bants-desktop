@@ -117,17 +117,13 @@ Object.assign(B.calls, {
     const prefs = B.devices.prefs;
     const [w, h] = CAM_RES[prefs.camRes] || CAM_RES[720];
     try {
-      const video = { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: prefs.camFps, max: prefs.camFps } };
+      const video = { width: { ideal: w }, height: { ideal: h } };
+      if (prefs.camFps) video.frameRate = { ideal: prefs.camFps };
       if (prefs.camera) video.deviceId = { exact: prefs.camera };
-      B.calls.camStream = await navigator.mediaDevices.getUserMedia({ video }).catch((e) => {
-        if (prefs.camera && (e.name === 'OverconstrainedError' || e.name === 'NotFoundError')) {
-          delete video.deviceId;
-          return navigator.mediaDevices.getUserMedia({ video });
-        }
-        throw e;
-      });
-    } catch {
-      return B.toast("Couldn't open your camera. Is another app using it?");
+      B.calls.camStream = await B.devices.openCamera(video);
+    } catch (e) {
+      console.warn('camera', e);
+      return B.toast(B.devices.cameraError(e));
     }
     const track = B.calls.camStream.getVideoTracks()[0];
     track.contentHint = 'motion';

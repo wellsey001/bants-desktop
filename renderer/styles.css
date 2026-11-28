@@ -592,7 +592,7 @@ body[data-theme="candy"] { --bg: #FFF0F7; --card: #FFFFFF; --text: #2A0F1F; --mu
 body[data-theme="mono"] { --bg: #F4F4F4; --card: #FFFFFF; --text: #111; --muted: #666; --outline: #111; --purple: #222; --yellow: #BBBBBB; --pink: #555; --green: #333; --their: #FFFFFF; --hover: rgba(0,0,0,.06); }
 
 /* ---- Web version on phones: one pane at a time ---- */
-.web-back { display: none; }
+.web-back, .tools-toggle { display: none; }
 @media (max-width: 760px) {
   html, body { overscroll-behavior: none; }
   body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
@@ -617,4 +617,9 @@ body[data-theme="mono"] { --bg: #F4F4F4; --card: #FFFFFF; --text: #111; --muted:
   .voice-panel { left: 10px !important; right: 10px !important; bottom: max(10px, env(safe-area-inset-bottom)) !important; width: auto !important; }
   .composer .row-in { gap: 6px; }
   .composer .row-in > .icon-btn { width: 40px; height: 40px; flex: none; }
+  .composer .row-in > .tools-toggle { display: inline-flex; font-size: 24px; font-weight: 900; }
+  .composer .row-in > .tools-toggle::before { content: '›'; }
+  .composer .row-in.tools-open > .tools-toggle::before { content: '‹'; }
+  .composer .row-in:not(.tools-open) > .icon-btn:not(.tools-toggle):not(.rec) { display: none; }
+  .composer .row-in.tools-open > textarea { min-width: 60px; }
 }

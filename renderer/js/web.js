@@ -76,6 +76,7 @@ B.web = {
     main._webWatched = true;
     const back = B.h('button.icon-btn.flat.web-back', { title: 'Back', onclick: () => B.web.back() }, '←');
     const sync = () => {
+      B.web.composerTools(main);
       const head = main.querySelector(':scope > .chat-head');
       const inChat = !!head;
       document.body.classList.toggle('in-chat', inChat);
@@ -84,6 +85,24 @@ B.web = {
     // Headers are rebuilt often, so keep putting the back button back.
     new MutationObserver(sync).observe(main, { childList: true, subtree: true });
     sync();
+  },
+
+  /**
+   * Phones: the buttons beside the message box (attach, emoji, poll, mic, GIF) tuck away behind
+   * an arrow, so the box gets the room. Typing tucks them away again.
+   */
+  composerTools(root) {
+    root.querySelectorAll('.composer .row-in').forEach((row) => {
+      if (row.querySelector(':scope > .tools-toggle')) return;
+      const box = row.querySelector(':scope > textarea');
+      if (!box) return;
+      const toggle = B.h('button.icon-btn.tools-toggle', {
+        title: 'More',
+        onclick: () => { row.classList.toggle('tools-open'); },
+      });
+      row.prepend(toggle);
+      box.addEventListener('input', () => row.classList.remove('tools-open'));
+    });
   },
 
   back() {

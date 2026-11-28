@@ -48,6 +48,46 @@ B.devices = {
   },
 
   /**
+   * Opens a camera, getting less fussy each time it fails: the size and frame rate you picked,
+   * then any camera at that size, then whatever the camera gives by default. Some webcams
+   * (and browsers) refuse exact sizes or frame rates and report it as "in use".
+   */
+  async openCamera(video) {
+    const tries = [video];
+    if (video.deviceId) tries.push({ ...video, deviceId: undefined });
+    tries.push({ deviceId: video.deviceId, width: { ideal: 1280 }, height: { ideal: 720 } });
+    tries.push(true);
+    let last;
+    for (const v of tries) {
+      try {
+        return await navigator.mediaDevices.getUserMedia({ video: v });
+      } catch (e) {
+        last = e;
+        if (e.name === 'NotAllowedError' || e.name === 'SecurityError') break; // asking again won't help
+      }
+    }
+    throw last;
+  },
+
+  /** A plain-English reason the camera wouldn't open. */
+  cameraError(e) {
+    const where = B.isWeb ? 'the camera permission for this site (the icon by the address bar)' : 'Windows Settings → Privacy → Camera';
+    switch (e?.name) {
+      case 'NotAllowedError':
+      case 'SecurityError':
+        return `Bants isn't allowed to use your camera. Check ${where}.`;
+      case 'NotFoundError':
+      case 'OverconstrainedError':
+        return 'No camera found.';
+      case 'NotReadableError':
+      case 'AbortError':
+        return "Your camera wouldn't start. If another app or browser tab has it open, close that and try again.";
+      default:
+        return `Couldn't open your camera${e?.message ? ` (${e.message})` : ''}.`;
+    }
+  },
+
+  /**
    * Your microphone (and camera) as set in Settings. If a saved device has been
    * unplugged, falls back to the Windows default rather than failing the call.
    */
@@ -56,6 +96,16 @@ B.devices = {
     try {
       raw = await navigator.mediaDevices.getUserMedia(B.devices.constraints(video, p));
     } catch (e) {
+      if (video && e.name !== 'NotAllowedError') {
+        // Get the mic on its own, then the camera the forgiving way. A call without video beats no call.
+        raw = await B.devices.open(false, p);
+        try {
+          (await B.devices.openCamera(B.devices.constraints(true, p).video)).getVideoTracks().forEach((t) => raw.addTrack(t));
+        } catch (ce) {
+          B.toast(B.devices.cameraError(ce));
+        }
+        return raw;
+      }
       if (e.name !== 'OverconstrainedError' && e.name !== 'NotFoundError') throw e;
       raw = await navigator.mediaDevices.getUserMedia(B.devices.constraints(video, { ...p, mic: 'default', camera: '' }));
     }
@@ -240,11 +290,11 @@ B.devices = {
         return;
       }
       try {
-        camStream = await navigator.mediaDevices.getUserMedia({ video: B.devices.constraints(true, current()).video });
+        camStream = await B.devices.openCamera(B.devices.constraints(true, current()).video);
         preview.srcObject = camStream;
         camNote.textContent = '';
-      } catch {
-        camNote.textContent = "Couldn't open that camera. Is another app using it?";
+      } catch (e) {
+        camNote.textContent = B.devices.cameraError(e);
       }
     };
     mic.onchange = restartTest;
