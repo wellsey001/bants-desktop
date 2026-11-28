@@ -1,11 +1,10 @@
-# Bants for Windows
+# Bants for Windows and Linux
 
-The Bants app for your PC: WhatsApp-style chats and Discord-style servers in one place. It uses the same [Bants server](https://github.com/wellsey001/Bants) and accounts as the [Android app](https://github.com/wellsey001/bants-android).
+The Bants app for your computer: WhatsApp-style chats and Discord-style servers in one place. It uses the same [Bants server](https://github.com/wellsey001/Bants) and accounts as the [Android app](https://github.com/wellsey001/bants-android).
 
-**Download:** [Bants-Setup.exe](https://github.com/wellsey001/bants-desktop/releases/latest/download/Bants-Setup.exe)
-
-Windows may say "Windows protected your PC" the first time, because the installer isn't
-signed with a paid Microsoft certificate. Click **More info → Run anyway**.
+**Download:**
+- **Windows:** [Bants-Setup.exe](https://github.com/wellsey001/bants-desktop/releases/latest/download/Bants-Setup.exe). Windows may say "Windows protected your PC" the first time, because the installer isn't signed with a paid Microsoft certificate. Click **More info → Run anyway**.
+- **Linux:** [Bants.AppImage](https://github.com/wellsey001/bants-desktop/releases/latest/download/Bants.AppImage) (64-bit). Make it runnable (`chmod +x Bants.AppImage`, or right-click → Properties → Allow executing), then open it. If it doesn't open on Ubuntu 22.04 or newer, install `libfuse2` (`sudo apt install libfuse2`).
 
 No Windows? The same app runs in any web browser: open your Bants server's address (for example `https://chat.yourdomain.com`). See [Web version](#web-version) below.
 
@@ -42,9 +41,11 @@ No Windows? The same app runs in any web browser: open your Bants server's addre
 **On your PC**
 - App themes: Bants, Midnight, Ocean, Forest, Sunset, Candy or Mono
 - App icons: pick a different colour for the taskbar and tray icon
-- Windows notifications, taskbar unread count, and it keeps running in the tray
-- Can start with Windows
-- Updates itself: new versions download in the background and install on restart
+- Notifications, an unread count on the taskbar icon (Windows) or launcher (Linux), and it keeps running in the tray
+- Can start when you log in
+- Updates itself: new versions download in the background and install on restart (both the Windows installer and the AppImage)
+
+**Linux notes:** the tray icon needs a desktop that shows tray icons (KDE does; GNOME needs the AppIndicator extension). Sharing your computer's sound along with your screen is Windows only. On Wayland, your desktop asks which screen or window to share. Push to talk while another app is in front needs an X11 session.
 
 Making an account and adding contacts happen in the phone app or the web version.
 
@@ -69,6 +70,6 @@ Making an account and adding contacts happen in the phone app or the web version
 
 ## How it's built
 
-Electron. `main.js` is the window, tray, notifications, push to talk and updates. `renderer/` is the app itself (plain HTML, CSS and JavaScript, no build step). GitHub Actions builds the installer and publishes it as a release on every push to `main`.
+Electron. `main.js` is the window, tray, notifications, push to talk and updates. `renderer/` is the app itself (plain HTML, CSS and JavaScript, no build step). On every push to `main`, GitHub Actions builds the Windows installer and the Linux AppImage. It checks that the AppImage starts, then publishes both in one release. On Linux the AppImage starts with `--no-sandbox` (see `build/afterPack.js`), because AppImages can't use Chromium's sandbox helper.
 
 Run it locally: `npm install` then `npm start`.
