@@ -59,6 +59,18 @@ jobs:
       - name: Build AppImage
         run: npx electron-builder --linux --publish never
 
+      # Open it on a pretend screen for 20 seconds: still running at the end means it started fine.
+      - name: Check it starts
+        run: |
+          sudo apt-get install -y -qq xvfb libfuse2 >/dev/null || true
+          chmod +x dist/Bants.AppImage
+          set +e
+          timeout 20 xvfb-run -a dist/Bants.AppImage --appimage-extract-and-run > run.log 2>&1
+          code=$?
+          tail -n 40 run.log
+          if [ "$code" != "124" ]; then echo "Bants closed by itself (exit $code)"; exit 1; fi
+          echo "Bants started and kept running"
+
       - name: Keep a copy with the build
         uses: actions/upload-artifact@v4
         with:
