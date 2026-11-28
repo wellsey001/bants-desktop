@@ -78,7 +78,7 @@ B.app = {
       err.textContent = '';
       try {
         B.api.server = server;
-        const r = await B.api.post('/api/auth/login', { username: user.value.trim(), password: pass.value, deviceName: B.isWeb ? 'Web browser' : 'Windows PC' });
+        const r = await B.api.post('/api/auth/login', { username: user.value.trim(), password: pass.value, deviceName: B.isWeb ? 'Web browser' : B.isLinux ? 'Linux PC' : 'Windows PC' });
         B.api.token = r.token;
         await B.app.enter();
       } catch (e) {

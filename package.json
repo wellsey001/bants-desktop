@@ -2,7 +2,7 @@
   "name": "bants-desktop",
   "productName": "Bants",
   "version": "1.0.0",
-  "description": "Bants for Windows",
+  "description": "Bants for Windows and Linux",
   "author": "wellsey001",
   "license": "UNLICENSED",
   "main": "main.js",
@@ -60,6 +60,28 @@
     "asarUnpack": [
       "node_modules/uiohook-napi/**",
       "node_modules/@mediapipe/**"
-    ]
+    ],
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "Network",
+      "executableName": "bants",
+      "artifactName": "Bants.${ext}",
+      "synopsis": "Chats, servers and calls with your mates",
+      "desktop": {
+        "entry": {
+          "Name": "Bants",
+          "StartupWMClass": "Bants",
+          "Keywords": "chat;messaging;voice;video;"
+        }
+      }
+    }
   }
 }

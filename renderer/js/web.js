@@ -2,6 +2,8 @@
 // Stands in for the bits the Windows app gets from Electron (notifications, unread count),
 // and makes the layout work on phones.
 B.isWeb = /^https?:$/.test(location.protocol);
+B.isLinux = window.desktop?.platform === 'linux';
+B.osName = B.isLinux ? 'Linux' : 'Windows';
 
 if (B.isWeb && !window.desktop) {
   let openChat = () => {};

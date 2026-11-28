@@ -1,10 +1,19 @@
-// Bants for Windows: the window, tray icon, notifications and auto-updates.
+// Bants for Windows and Linux: the window, tray icon, notifications and auto-updates.
 // The chat app itself lives in renderer/ and talks straight to your Bants server.
 const { app, BrowserWindow, Tray, Menu, ipcMain, shell, nativeImage, Notification, session, powerMonitor, desktopCapturer } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const { autoUpdater } = require('electron-updater');
 
-app.setAppUserModelId('com.wellsey.bants.desktop'); // needed for Windows notifications
+const isWin = process.platform === 'win32';
+const isLinux = process.platform === 'linux';
+if (isWin) app.setAppUserModelId('com.wellsey.bants.desktop'); // needed for Windows notifications
+// AppImages can't use Chromium's setuid sandbox helper, and newer Ubuntus block the other kind
+// for apps that aren't installed, so Bants would close as soon as it opened. The page itself
+// stays locked down (context isolation, no Node in the page).
+if (isLinux && process.env.APPIMAGE) app.commandLine.appendSwitch('no-sandbox');
+// Screen sharing on Wayland goes through the desktop's own picker.
+if (isLinux) app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer');
 
 let win = null;
 let tray = null;
@@ -117,10 +126,10 @@ function refreshTrayMenu() {
     { label: 'Open Bants', click: show },
     { type: 'separator' },
     {
-      label: 'Start with Windows',
+      label: isWin ? 'Start with Windows' : 'Start when you log in',
       type: 'checkbox',
-      checked: app.getLoginItemSettings().openAtLogin,
-      click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }),
+      checked: startsAtLogin(),
+      click: (item) => setStartAtLogin(item.checked),
     },
     { label: 'Check for updates', click: () => autoUpdater.checkForUpdatesAndNotify().catch(() => {}) },
     { type: 'separator' },
@@ -133,8 +142,9 @@ function refreshTrayMenu() {
 ipcMain.on('unread', (_e, count) => {
   unread = count;
   if (win) {
-    // Red dot with the count on the taskbar icon.
-    win.setOverlayIcon(count ? badge(count) : null, count ? `${count} unread` : '');
+    // Red dot with the count on the taskbar icon (Windows), or the dock/launcher count (Linux).
+    if (isWin) win.setOverlayIcon(count ? badge(count) : null, count ? `${count} unread` : '');
+    else app.setBadgeCount?.(count);
     if (count && !win.isFocused()) win.flashFrame(true);
   }
   refreshTrayMenu();
@@ -152,6 +162,23 @@ ipcMain.on('notify', (_e, { title, body, tag, silent }) => {
 
 ipcMain.on('show', show);
 
+// ───────────── start when you log in ─────────────
+// Windows has this built in. On Linux it's a .desktop file in ~/.config/autostart.
+const autostartFile = () => path.join(app.getPath('appData'), 'autostart', 'bants.desktop');
+function startsAtLogin() {
+  if (!isLinux) return app.getLoginItemSettings().openAtLogin;
+  return fs.existsSync(autostartFile());
+}
+function setStartAtLogin(on) {
+  if (!isLinux) return app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
+  try {
+    if (!on) return fs.rmSync(autostartFile(), { force: true });
+    const exe = process.env.APPIMAGE || process.execPath;
+    fs.mkdirSync(path.dirname(autostartFile()), { recursive: true });
+    fs.writeFileSync(autostartFile(), `[Desktop Entry]\nType=Application\nName=Bants\nExec="${exe}" --hidden\nIcon=bants\nX-GNOME-Autostart-enabled=true\n`);
+  } catch { /* can't write it: leave things as they are */ }
+}
+
 // ───────────── screen sharing ─────────────
 // The app shows its own picker (screens and windows with previews, quality, sound).
 // When you pick one, the next getDisplayMedia() call gets exactly that source.
@@ -168,9 +195,9 @@ ipcMain.handle('choose-screen', (_e, choice) => {
 ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('focused', () => !!win?.isFocused() && win.isVisible());
 ipcMain.handle('login-item', (_e, on) => {
-  if (typeof on === 'boolean') app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
+  if (typeof on === 'boolean') setStartAtLogin(on);
   refreshTrayMenu();
-  return app.getLoginItemSettings().openAtLogin;
+  return startsAtLogin();
 });
 ipcMain.handle('check-updates', async () => {
   try {
@@ -254,7 +281,8 @@ app.whenReady().then(() => {
       const source = sources.find((s) => s.id === pick.id);
       if (!source) return callback({});
       // 'loopback' shares what your PC is playing (games, videos) along with the picture.
-      callback(pick.audio ? { video: source, audio: 'loopback' } : { video: source });
+      // (Windows only: Linux has no way to share just the computer's sound.)
+      callback(pick.audio && isWin ? { video: source, audio: 'loopback' } : { video: source });
     } catch {
       callback({});
     }

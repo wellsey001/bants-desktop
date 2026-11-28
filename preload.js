@@ -1,7 +1,8 @@
-// The small, safe set of things the chat app is allowed to ask Windows for.
+// The small, safe set of things the chat app is allowed to ask the computer for.
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', {
+  platform: process.platform,
   setUnread: (count) => ipcRenderer.send('unread', count),
   setAppIcon: (icons) => ipcRenderer.send('app-icon', icons),
   notify: (n) => ipcRenderer.send('notify', n),

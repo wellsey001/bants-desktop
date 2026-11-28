@@ -213,12 +213,12 @@ Object.assign(B.calls, {
       browserPick ? B.h('div.hint', 'Your browser asks what to share after you press Go live.') : sources.length ? grid : B.h('div.system', 'Nothing to share.'),
       B.h('label', 'Resolution'), resRow,
       B.h('label', 'Frame rate'), fpsRow, note,
-      B.h('label.pick-row', sound, browserPick ? 'Share sound too (if your browser allows it)' : 'Share sound too (what your PC is playing)')), [
+      B.isLinux ? null : B.h('label.pick-row', sound, browserPick ? 'Share sound too (if your browser allows it)' : 'Share sound too (what your PC is playing)')), [
       ['Cancel', 'white', null],
       ['Go live', '', async () => {
         if (!picked) return false;
         B.devices.save({ ...B.devices.prefs, screenRes: res, screenFps: fps, screenAudio: sound.checked });
-        B.calls.startScreen(picked, { res, fps }, sound.checked);
+        B.calls.startScreen(picked, { res, fps }, sound.checked && !B.isLinux);
       }],
     ]);
   },

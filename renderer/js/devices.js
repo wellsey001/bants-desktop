@@ -73,7 +73,7 @@ B.devices = {
 
   /** A plain-English reason the camera wouldn't open. */
   cameraError(e) {
-    const where = B.isWeb ? 'the camera permission for this site (the icon by the address bar)' : 'Windows Settings → Privacy → Camera';
+    const where = B.isWeb ? 'the camera permission for this site (the icon by the address bar)' : B.isLinux ? 'that no other app is using it' : 'Windows Settings → Privacy → Camera';
     switch (e?.name) {
       case 'InsecureError':
         return B.devices.INSECURE;
@@ -203,8 +203,8 @@ B.devices = {
     const mic = B.h('select.field', devices.mics.map((d, i) => option(d, p.mic, `Microphone ${i + 1}`)));
     const speaker = B.h('select.field', devices.speakers.length
       ? devices.speakers.map((d, i) => option(d, p.speaker, `Speaker ${i + 1}`))
-      : [B.h('option', { value: 'default' }, 'Windows default')]);
-    const camera = B.h('select.field', [B.h('option', { value: '', selected: !p.camera }, 'Windows default'), ...devices.cameras.map((d, i) => option(d, p.camera, `Camera ${i + 1}`))]);
+      : [B.h('option', { value: 'default' }, 'System default')]);
+    const camera = B.h('select.field', [B.h('option', { value: '', selected: !p.camera }, 'System default'), ...devices.cameras.map((d, i) => option(d, p.camera, `Camera ${i + 1}`))]);
     let noise = p.noise;
     const noiseRow = B.h('div.filters', { style: { padding: 0 } });
     const noiseHelp = B.h('div.hint');
