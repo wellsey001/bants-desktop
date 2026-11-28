@@ -8,10 +8,7 @@ const { autoUpdater } = require('electron-updater');
 const isWin = process.platform === 'win32';
 const isLinux = process.platform === 'linux';
 if (isWin) app.setAppUserModelId('com.wellsey.bants.desktop'); // needed for Windows notifications
-// AppImages can't use Chromium's setuid sandbox helper, and newer Ubuntus block the other kind
-// for apps that aren't installed, so Bants would close as soon as it opened. The page itself
-// stays locked down (context isolation, no Node in the page).
-if (isLinux && process.env.APPIMAGE) app.commandLine.appendSwitch('no-sandbox');
+// (Linux: the AppImage starts with --no-sandbox, see build/afterPack.js.)
 // Screen sharing on Wayland goes through the desktop's own picker.
 if (isLinux) app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer');
 

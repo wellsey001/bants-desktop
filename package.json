@@ -82,6 +82,7 @@
           "Keywords": "chat;messaging;voice;video;"
         }
       }
-    }
+    },
+    "afterPack": "build/afterPack.js"
   }
 }
