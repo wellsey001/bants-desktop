@@ -57,7 +57,7 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Build AppImage
-        run: npx electron-builder --linux --publish never
+        run: npx electron-builder --linux --publish never && ls -la dist
 
       # Open it on a pretend screen for 20 seconds: still running at the end means it started fine.
       - name: Check it starts
