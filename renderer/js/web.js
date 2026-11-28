@@ -52,6 +52,7 @@ if (B.isWeb && !window.desktop) {
 B.web = {
   /** Called once you're signed in and the app is on screen. */
   ready() {
+    B.web.watchComposers();
     if (!B.isWeb) return;
     B.web.phoneLayout();
     B.web.secureBar();
@@ -94,7 +95,6 @@ B.web = {
     main._webWatched = true;
     const back = B.h('button.icon-btn.flat.web-back', { title: 'Back', onclick: () => B.web.back() }, '←');
     const sync = () => {
-      B.web.composerTools(main);
       const head = main.querySelector(':scope > .chat-head');
       const inChat = !!head;
       document.body.classList.toggle('in-chat', inChat);
@@ -105,8 +105,21 @@ B.web = {
     sync();
   },
 
+  /** Every message box (chats, channels, the voice call panel) gets the tuck-away arrow. */
+  watchComposers() {
+    if (B.web._composers) return;
+    let queued = false;
+    B.web._composers = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; B.web.composerTools(document.body); });
+    });
+    B.web._composers.observe(document.body, { childList: true, subtree: true });
+    B.web.composerTools(document.body);
+  },
+
   /**
-   * Phones: the buttons beside the message box (attach, emoji, poll, mic, GIF) tuck away behind
+   * Narrow message boxes: the buttons beside it (attach, emoji, poll, mic, GIF) tuck away behind
    * an arrow, so the box gets the room. Typing tucks them away again.
    */
   composerTools(root) {

@@ -594,6 +594,16 @@ body[data-theme="mono"] { --bg: #F4F4F4; --card: #FFFFFF; --text: #111; --muted:
 
 /* ---- Web version on phones: one pane at a time ---- */
 .web-back, .tools-toggle { display: none; }
+/* A narrow message box (phones, the voice call side panel, a small window): the buttons
+   beside it tuck behind an arrow so there's room to type. */
+.composer { container-type: inline-size; }
+@container (max-width: 560px) {
+  .row-in > .tools-toggle { display: inline-flex; font-size: 24px; font-weight: 900; flex: none; }
+  .row-in > .tools-toggle::before { content: '›'; }
+  .row-in.tools-open > .tools-toggle::before { content: '‹'; }
+  .row-in:not(.tools-open) > .icon-btn:not(.tools-toggle):not(.rec) { display: none; }
+  .row-in.tools-open > textarea { min-width: 60px; }
+}
 .secure-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; background: var(--yellow); color: #111; font-weight: 700; font-size: 13px; padding: 8px 12px; border-bottom: var(--chunk); }
 .secure-bar .btn { padding: 4px 12px; font-size: 13px; }
 .secure-bar .icon-btn { width: 28px; height: 28px; color: #111; }
@@ -621,11 +631,17 @@ body[data-theme="mono"] { --bg: #F4F4F4; --card: #FFFFFF; --text: #111; --muted:
   .voice-panel { left: 10px !important; right: 10px !important; bottom: max(10px, env(safe-area-inset-bottom)) !important; width: auto !important; }
   .composer .row-in { gap: 6px; }
   .composer .row-in > .icon-btn { width: 40px; height: 40px; flex: none; }
-  .composer .row-in > .tools-toggle { display: inline-flex; font-size: 24px; font-weight: 900; }
-  .composer .row-in > .tools-toggle::before { content: '›'; }
-  .composer .row-in.tools-open > .tools-toggle::before { content: '‹'; }
-  .composer .row-in:not(.tools-open) > .icon-btn:not(.tools-toggle):not(.rec) { display: none; }
-  .composer .row-in.tools-open > textarea { min-width: 60px; }
 }
 body:has(> .secure-bar) { display: flex; flex-direction: column; height: 100dvh; }
 body:has(> .secure-bar) > #app { flex: 1; min-height: 0; height: auto; }
+
+/* Narrow video area (a small window, or the chat panel dragged wide): the call buttons drop their words. */
+.stage-controls { container-type: inline-size; width: 100%; }
+.stage-controls > * { flex: none; }
+@container (max-width: 600px) {
+  .vc-btn > span:last-child:not(:first-child) { display: none; }
+  .vc-btn.wide { padding: 0 12px; }
+}
+@container (max-width: 400px) {
+  .vc-btn { min-width: 40px; height: 42px; padding: 0 8px; }
+}
