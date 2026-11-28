@@ -514,7 +514,7 @@ body.ptt-held .vc-btn:first-child { box-shadow: 0 0 0 3px #2ECC71; }
 .deco-halo::before, .deco-crown::before, .deco-cat::before { display: none; }
 .deco-top { position: absolute; z-index: 2; left: 50%; top: -0.55em; transform: translateX(-50%); font-size: 1.1em; pointer-events: none; }
 .deco-halo .deco-top { top: -0.7em; filter: drop-shadow(0 0 4px #ffd23f); }
-.deco-float { position: absolute; z-index: 2; right: -0.3em; bottom: -0.2em; font-size: 0.8em; animation: decoBob 1.5s ease-in-out infinite; pointer-events: none; }
+.deco-float { position: absolute; z-index: 2; right: -0.3em; top: -0.3em; font-size: 0.8em; animation: decoBob 1.5s ease-in-out infinite; pointer-events: none; }
 @keyframes decoSpin { to { transform: rotate(360deg); } }
 @keyframes decoPulse { 50% { opacity: .55; } }
 @keyframes decoBob { 50% { transform: translateY(-3px); } }
