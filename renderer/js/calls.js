@@ -93,6 +93,17 @@ B.calls = {
     B.calls.finish(null);
   },
 
+  /** Join and leave chimes (like Discord's). Settings → Voice & video can turn them off. */
+  chime(kind) {
+    try {
+      if (localStorage.getItem('voiceChimes') === 'off') return;
+      const a = new Audio(`sounds/voice_${kind}.ogg`);
+      a.volume = 0.5;
+      B.devices.applySpeaker(a);
+      a.play().catch(() => {});
+    } catch { /* sounds are a nicety */ }
+  },
+
   hangUp(quiet = false) {
     const st = B.calls.state;
     if (!st) return;
@@ -152,6 +163,8 @@ B.calls = {
           B.calls.sendVoiceFlags();
         } else st.status = st.participants.size ? 'connecting' : 'ringing';
         if (st.participants.size) B.calls.stopRing();
+        // You're in: your own join sound plays instead, if you've picked one.
+        if (st.voice ? !B.store.me?.joinSound : st.participants.size) B.calls.chime('join');
         B.calls.render();
         for (const p of ev.participants || []) B.calls.peer(p.id).then(() => B.calls.offer(p.id));
         break;
@@ -159,13 +172,14 @@ B.calls = {
         if (!st || st.callId !== callId) return;
         B.calls.stopRing();
         st.participants.set(ev.user.id, ev.user);
+        if (!ev.customSound) B.calls.chime('join');
         if (st.status !== 'active') st.status = 'connecting';
         B.calls.peer(ev.user.id); // they'll send the offer
         B.calls.render();
         break;
       case 'call.participant.left':
         if (!st || st.callId !== callId) return;
-        st.participants.delete(ev.userId);
+        if (st.participants.delete(ev.userId) && !ev.customSound) B.calls.chime('leave');
         B.calls.closePeer(ev.userId);
         B.calls.render();
         break;
@@ -242,6 +256,8 @@ B.calls = {
         if (s === 'connected' || s === 'completed') {
           if (st.status !== 'active') {
             st.status = 'active';
+            // A 1:1 call just connected: the same chime as joining a voice channel.
+            if (!st.group && !st.answeredAt) B.calls.chime('join');
             st.answeredAt = st.answeredAt || Date.now();
           }
           st.reconnecting = false;
@@ -323,6 +339,8 @@ B.calls = {
   finish(text) {
     // Each clean-up step on its own: one failing must never leave you looking like you're still in.
     const safely = (f) => { try { f(); } catch (e) { console.warn('call clean-up', e); } };
+    const was = B.calls.state;
+    if (was && (was.voice || was.answeredAt)) safely(() => B.calls.chime('leave'));
     safely(() => B.calls.stopRing());
     for (const id of [...B.calls.peers.keys()]) safely(() => B.calls.closePeer(id));
     safely(() => B.calls.local?.getTracks().forEach((t) => t.stop()));

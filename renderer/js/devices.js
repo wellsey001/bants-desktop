@@ -238,6 +238,9 @@ B.devices = {
       ...[15, 30].map((f) => B.h('button.chip' + (camFps === f ? '.on' : ''), { onclick: () => { camFps = f; drawCamQuality(); } }, `${f} fps`)));
     drawCamQuality();
     let codec = p.codec;
+    let chimesOn = true;
+    try { chimesOn = localStorage.getItem('voiceChimes') !== 'off'; } catch {}
+    const chimes = B.h('input', { type: 'checkbox', checked: chimesOn, onchange: (e) => { try { localStorage.setItem('voiceChimes', e.target.checked ? 'on' : 'off'); } catch {} } });
     const codecRow = B.h('div.filters', { style: { padding: 0, flexWrap: 'wrap' } });
     const codecHelp = B.h('div.hint');
     const drawCodec = () => {
@@ -345,6 +348,7 @@ B.devices = {
       B.h('label', 'Video format'), codecRow, codecHelp,
       B.h('label', 'Camera background (voice channels)'), B.bgfx.settingsRow(),
       B.h('div.hint', 'Blur or a picture behind you. Worked out on your PC; the first time it downloads a small model.'),
+      B.h('label.pick-row', chimes, 'Play a chime when people join or leave a call or voice channel'),
       B.h('label', 'Your voice channel sounds'), B.vx.soundSetting('joinSound', 'When you join'), B.vx.soundSetting('leaveSound', 'When you leave'),
       B.h('div.hint', "Screen share quality is picked each time you go live.")), [
       ['Cancel', 'white', () => { stopTest(); camStream?.getTracks().forEach((t) => t.stop()); }],
