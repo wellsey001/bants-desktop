@@ -593,6 +593,9 @@ body[data-theme="mono"] { --bg: #F4F4F4; --card: #FFFFFF; --text: #111; --muted:
 
 /* ---- Web version on phones: one pane at a time ---- */
 .web-back, .tools-toggle { display: none; }
+.secure-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; background: var(--yellow); color: #111; font-weight: 700; font-size: 13px; padding: 8px 12px; border-bottom: var(--chunk); }
+.secure-bar .btn { padding: 4px 12px; font-size: 13px; }
+.secure-bar .icon-btn { width: 28px; height: 28px; color: #111; }
 @media (max-width: 760px) {
   html, body { overscroll-behavior: none; }
   body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
@@ -623,3 +626,5 @@ body[data-theme="mono"] { --bg: #F4F4F4; --card: #FFFFFF; --text: #111; --muted:
   .composer .row-in:not(.tools-open) > .icon-btn:not(.tools-toggle):not(.rec) { display: none; }
   .composer .row-in.tools-open > textarea { min-width: 60px; }
 }
+body:has(> .secure-bar) { display: flex; flex-direction: column; height: 100dvh; }
+body:has(> .secure-bar) > #app { flex: 1; min-height: 0; height: auto; }

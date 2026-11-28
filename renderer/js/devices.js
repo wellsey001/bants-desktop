@@ -53,6 +53,7 @@ B.devices = {
    * (and browsers) refuse exact sizes or frame rates and report it as "in use".
    */
   async openCamera(video) {
+    if (B.devices.insecure()) throw Object.assign(new Error(B.devices.INSECURE), { name: 'InsecureError' });
     const tries = [video];
     if (video.deviceId) tries.push({ ...video, deviceId: undefined });
     tries.push({ deviceId: video.deviceId, width: { ideal: 1280 }, height: { ideal: 720 } });
@@ -73,6 +74,8 @@ B.devices = {
   cameraError(e) {
     const where = B.isWeb ? 'the camera permission for this site (the icon by the address bar)' : 'Windows Settings → Privacy → Camera';
     switch (e?.name) {
+      case 'InsecureError':
+        return B.devices.INSECURE;
       case 'NotAllowedError':
       case 'SecurityError':
         return `Bants isn't allowed to use your camera. Check ${where}.`;
@@ -91,7 +94,13 @@ B.devices = {
    * Your microphone (and camera) as set in Settings. If a saved device has been
    * unplugged, falls back to the Windows default rather than failing the call.
    */
+  INSECURE: 'Cameras and microphones only work on a secure (https) link. Use the bar at the top to switch.',
+
+  /** Browsers hide cameras and mics on plain http addresses (like http://192.168.x.x). */
+  insecure: () => !navigator.mediaDevices?.getUserMedia,
+
   async open(video, p = B.devices.prefs) {
+    if (B.devices.insecure()) throw Object.assign(new Error(B.devices.INSECURE), { name: 'InsecureError' });
     let raw;
     try {
       raw = await navigator.mediaDevices.getUserMedia(B.devices.constraints(video, p));

@@ -23,7 +23,7 @@ B.calls = {
     try {
       await B.calls.getMedia(video);
     } catch (e) {
-      B.calls.finish(video ? "Couldn't use your camera or microphone" : "Couldn't use your microphone");
+      B.calls.finish(B.devices.insecure() ? B.devices.INSECURE : video ? "Couldn't use your camera or microphone" : "Couldn't use your microphone");
       return;
     }
     if (!B.realtime.send({ type: 'call.start', conversationId: conv.id, video, clientId: 'call' })) B.calls.finish("You're offline");
@@ -48,7 +48,7 @@ B.calls = {
     try {
       await B.calls.getMedia(false);
     } catch {
-      return B.calls.finish("Couldn't use your microphone");
+      return B.calls.finish(B.devices.insecure() ? B.devices.INSECURE : "Couldn't use your microphone");
     }
     if (!B.realtime.send({ type: 'voice.join', channelId: channel.id, clientId: 'call' })) B.calls.finish("You're offline");
   },
@@ -80,7 +80,7 @@ B.calls = {
       await B.calls.getMedia(st.video);
     } catch {
       B.calls.decline();
-      return B.toast("Couldn't use your camera or microphone");
+      return B.toast(B.devices.insecure() ? B.devices.INSECURE : "Couldn't use your camera or microphone");
     }
     if (!st.group) await B.calls.peer(st.peerId);
     B.realtime.send({ type: 'call.accept', callId: st.callId });

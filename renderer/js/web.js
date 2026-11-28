@@ -52,6 +52,7 @@ B.web = {
   ready() {
     if (!B.isWeb) return;
     B.web.phoneLayout();
+    B.web.secureBar();
     const invite = sessionStorage.getItem('pendingInvite');
     if (!invite) return;
     let tries = 0;
@@ -62,6 +63,21 @@ B.web = {
       B.servers.joinDialog(invite);
     };
     tryJoin();
+  },
+
+  /**
+   * Opened on a plain http address (like http://192.168.1.10:3000)? Browsers block cameras and
+   * microphones there, so offer the server's https address instead.
+   */
+  async secureBar() {
+    if (window.isSecureContext || document.querySelector('.secure-bar')) return;
+    let url = null;
+    try { url = (await B.api.get('/api/server')).publicUrl; } catch {}
+    const bar = B.h('div.secure-bar',
+      B.h('span', '🔒 Calls need a secure link. Your camera and mic are blocked on this address.'),
+      url ? B.h('a.btn.white', { href: url + location.pathname }, 'Switch to ' + url.replace(/^https:\/\//, '')) : B.h('span', ' Open Bants on your https address instead.'),
+      B.h('button.icon-btn.flat', { title: 'Hide', onclick: () => bar.remove() }, '✕'));
+    document.body.prepend(bar);
   },
 
   narrow: () => window.matchMedia('(max-width: 760px)').matches,
