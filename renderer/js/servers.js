@@ -32,6 +32,8 @@ B.servers = {
   messages: new Map(), // channelId -> [message]
   hasMore: new Map(),
   members: new Map(), // serverId -> [member]
+  /** The mark next to whoever made the server. */
+  OWNER_MARK: '😛',
   threads: new Map(), // threadId -> channel
   typing: new Map(), // channelId -> Map(userId -> expiry)
   openServer: null,
@@ -193,6 +195,7 @@ B.servers = {
         const list = S.members.get(ev.serverId);
         if (list) S.members.set(ev.serverId, [...list.filter((m) => m.user.id !== ev.member.user.id), ev.member]);
         if (ev.type === 'server.member.add') { const s = S.servers.get(ev.serverId); if (s) s.memberCount++; }
+        S.renderMembers();
         break;
       }
       case 'server.member.remove': {
@@ -200,15 +203,18 @@ B.servers = {
         if (list) S.members.set(ev.serverId, list.filter((m) => m.user.id !== ev.userId));
         const s = S.servers.get(ev.serverId);
         if (s) s.memberCount = Math.max(0, s.memberCount - 1);
+        S.renderMembers();
         break;
       }
       case 'user.updated':
         if (ev.user) for (const list of S.members.values()) for (const m of list) if (m.user.id === ev.user.id) Object.assign(m.user, ev.user);
         if (S.activeChannel) S.renderMessages();
+        S.renderMembers();
         break;
       case 'server.presence':
 
         for (const list of S.members.values()) for (const m of list) if (m.user.id === ev.userId) m.online = ev.online;
+        S.renderMembers();
         break;
       case 'channel.message': {
         const m = ev.message;
@@ -622,23 +628,28 @@ B.servers = {
     S.composerEl = B.h('div.composer');
     S.stageEl = null;
     S.tiles = new Map();
+    // The member list down the right, beside whatever the channel shows.
+    S.memberEl = B.h('aside.member-panel');
+    const body = (...kids) => B.h('div.srv-body', ...kids, S.memberEl);
     if (c.type === 'voice') {
       // Voice channels: the video stage, with the channel's own text chat beside it.
       S.stageEl = B.h('div.stage');
       const chat = B.h('div.voice-chat', S.msgEl, S.typingEl, S.composerEl);
       const saved = Number(localStorage.getItem('voiceChatWidth')) || 360;
       chat.style.width = saved + 'px';
-      main.replaceChildren(S.head, B.h('div.voice-layout', S.stageEl, S.splitter(chat), chat));
+      main.replaceChildren(S.head, body(B.h('div.voice-layout', S.stageEl, S.splitter(chat), chat)));
       S.renderStage();
     } else if (c.type === 'forum') {
       // Forums: a list of posts. Each post is its own thread.
       S.forumEl = B.h('div.forum');
-      main.replaceChildren(S.head, S.forumEl);
+      main.replaceChildren(S.head, body(S.forumEl));
+      S.renderMembers();
       S.renderHead();
       B.community.renderForum();
       S.markRead(id, true);
       return;
-    } else main.replaceChildren(S.head, S.msgEl, S.typingEl, S.composerEl);
+    } else main.replaceChildren(S.head, body(B.h('div.srv-col', S.msgEl, S.typingEl, S.composerEl)));
+    S.renderMembers();
     S.renderHead();
     S.renderComposer();
     S.renderTyping();
@@ -652,7 +663,88 @@ B.servers = {
     if (S.messages.has(id)) S.renderMessages();
     else S.msgEl.replaceChildren(B.h('div.system', 'Loading…'));
     S.loadMessages(id).then(() => S.markRead(id, true)).catch((e) => B.toast(e.message));
-    if (!S.members.has(c.serverId)) S.loadMembers(c.serverId).then(() => S.renderMessages()).catch(() => {});
+    if (!S.members.has(c.serverId)) S.loadMembers(c.serverId).then(() => { S.renderMessages(); S.renderMembers(); }).catch(() => {});
+  },
+
+  // ───────────── member list (right-hand side) ─────────────
+
+  /** Wide windows remember your choice; narrow ones slide it over the chat and start with it shut. */
+  narrow: () => innerWidth < 1000,
+  membersShown() {
+    const S = B.servers;
+    return S.narrow() ? !!S.narrowMembers : localStorage.getItem('memberPanel') !== 'off';
+  },
+  toggleMembers() {
+    const S = B.servers;
+    if (S.narrow()) S.narrowMembers = !S.narrowMembers;
+    else localStorage.setItem('memberPanel', S.membersShown() ? 'off' : 'on');
+    S.renderMembers();
+    S.renderHead();
+  },
+  membersButton() {
+    const S = B.servers;
+    return B.h('button.icon-btn' + (S.membersShown() ? '.on' : ''), { title: S.membersShown() ? 'Hide the member list' : 'Show the member list', onclick: () => S.toggleMembers() }, '👥');
+  },
+
+  /** Sections in order: whoever made the server, hoisted roles, then online and offline. */
+  memberSections(s, members) {
+    const S = B.servers;
+    const byName = (a, b) => S.shown(a).localeCompare(S.shown(b));
+    const placed = new Set();
+    const sections = [];
+    const owner = members.find((m) => m.user.id === s.ownerId);
+    if (owner) { sections.push(['Server creator', [owner], 'owner']); placed.add(owner.user.id); }
+    for (const r of s.roles.filter((x) => x.hoist && !x.isDefault).sort((a, b) => b.position - a.position)) {
+      // Like Discord: role sections only list people who are online; offline people go to the bottom.
+      const inIt = members.filter((m) => m.online && !placed.has(m.user.id) && m.roleIds.includes(r.id)).sort(byName);
+      if (inIt.length) { sections.push([r.name, inIt]); inIt.forEach((m) => placed.add(m.user.id)); }
+    }
+    const rest = members.filter((m) => !placed.has(m.user.id));
+    const on = rest.filter((m) => m.online).sort(byName);
+    const off = rest.filter((m) => !m.online).sort(byName);
+    if (on.length) sections.push(['Online', on]);
+    if (off.length) sections.push(['Offline', off]);
+    return sections;
+  },
+
+  renderMembers() {
+    const S = B.servers;
+    const el = S.memberEl;
+    if (!el || !el.isConnected) return;
+    const c = S.channel(S.activeChannel);
+    const s = c && S.serverOf(c);
+    const shown = S.membersShown();
+    el.classList.toggle('open', shown);
+    el.classList.toggle('overlay', S.narrow());
+    if (!shown || !s) return el.replaceChildren();
+    const members = S.members.get(s.id);
+    if (!members) return el.replaceChildren(B.h('div.system', 'Loading…'));
+    const keep = el.scrollTop;
+    const online = members.filter((m) => m.online).length;
+    el.replaceChildren(
+      B.h('div.mp-top', B.h('b', `${online} online`), B.h('span', ` · ${members.length} member${members.length === 1 ? '' : 's'}`),
+        S.narrow() ? B.h('button.icon-btn.flat', { title: 'Close', onclick: () => S.toggleMembers() }, '✕') : null),
+      ...S.memberSections(s, members).flatMap(([title, people, kind]) => [
+        B.h('div.mp-head', kind === 'owner' ? title.toUpperCase() : `${title.toUpperCase()} — ${people.length}`),
+        ...people.map((m) => {
+          const av = B.avatar(m.user.displayName, S.avatarOf(m), 34);
+          if (m.online) av.append(B.h('div.dot'));
+          const colour = S.nameColour(s.id, m.user.id);
+          const sub = B.activity.line(B.activity.of(m.user.id, m.activity))
+            || (m.user.customStatus || m.user.statusEmoji ? `${m.user.statusEmoji || ''} ${m.user.customStatus || ''}`.trim() : '');
+          return B.h('div.mp-row' + (m.online ? '' : '.off') + (kind === 'owner' ? '.owner' : ''), {
+            onclick: (e) => B.profiles.open(s.id, m.user.id, e),
+            oncontextmenu: (e) => { e.preventDefault(); S.memberDialog(s, m); },
+          }, av,
+          B.h('div.mp-text',
+            B.h('div.mp-name', B.h('span', { style: colour ? { color: colour } : undefined }, S.shown(m)), S.roleIcon(s.id, m.user.id),
+              m.user.id === s.ownerId ? B.h('span.mp-mark', { title: 'Server creator' }, S.OWNER_MARK) : null,
+              m.timeoutUntil ? B.h('span', { title: 'Timed out' }, ' ⏳') : null),
+            sub ? B.h('div.mp-sub', sub) : null));
+        }),
+      ]),
+    );
+    el.scrollTop = keep;
   },
 
   renderHead() {
@@ -666,7 +758,7 @@ B.servers = {
         B.h('div.ch-big', '🔊'),
         B.h('div.who', B.h('div.title', c.name), B.h('div.sub', n ? `${n} in voice · ${S.serverOf(c)?.name || ''}` : `Voice channel · ${S.serverOf(c)?.name || ''}`)),
         B.h('button.icon-btn', { title: 'Pinned messages', onclick: () => S.pinsDialog(c) }, '📌'),
-        B.h('button.icon-btn', { title: 'Members', onclick: () => S.membersDialog(S.serverOf(c)) }, '👥'),
+        S.membersButton(),
       );
       return;
     }
@@ -677,7 +769,7 @@ B.servers = {
       B.ai.catchUpButton('s', c.id, '#' + c.name),
       B.h('button.icon-btn', { title: 'Search', onclick: () => B.community.searchDialog(S.serverOf(c)) }, '🔍'),
       B.h('button.icon-btn', { title: 'Pinned messages', onclick: () => S.pinsDialog(c) }, '📌'),
-      B.h('button.icon-btn', { title: 'Members', onclick: () => S.membersDialog(S.serverOf(c)) }, '👥'),
+      S.membersButton(),
     );
   },
 
@@ -971,7 +1063,7 @@ B.servers = {
         B.h('span.author.clickable', { onclick: (e) => m.author?.id && B.profiles.open(s.id, m.author.id, e) }, B.flair.name(S.shown(m.author) || 'Deleted account', m.author?.nameStyle, colour)),
         m.author?.bot ? B.h('span.bot-tag', 'BOT') : null,
         m.author?.id ? S.roleIcon(s.id, m.author.id) : null,
-        m.author?.id === s.ownerId ? B.h('span', { title: 'Owner' }, ' 👑') : null,
+        m.author?.id === s.ownerId ? B.h('span', { title: 'Server creator' }, ' ' + B.servers.OWNER_MARK) : null,
         B.h('span.time', B.clock(m.createdAt))),
       m.poll ? B.community.renderPoll(m) : m.body ? B.h('div.text', S.rich(m.body, s), m.editedAt ? B.h('span.edited', ' (edited)') : null) : null,
       m.body ? B.ai.under('s', m.id) : null,
@@ -1472,7 +1564,7 @@ B.servers = {
           const colour = S.nameColour(s.id, m.user.id);
           return B.h('div.pick-row', { onclick: (e) => B.profiles.open(s.id, m.user.id, e) }, av,
             B.h('div', { style: { flex: 1 } },
-              B.h('b', { style: colour ? { color: colour } : undefined }, S.shown(m)), S.roleIcon(s.id, m.user.id), m.user.id === s.ownerId ? ' 👑' : '', m.timeoutUntil ? ' ⏳' : '',
+              B.h('b', { style: colour ? { color: colour } : undefined }, S.shown(m)), S.roleIcon(s.id, m.user.id), m.user.id === s.ownerId ? ' ' + S.OWNER_MARK : '', m.timeoutUntil ? ' ⏳' : '',
               B.h('div', { style: { color: 'var(--muted)', fontSize: '12.5px' } }, B.activity.line(B.activity.of(m.user.id, m.activity)) || (m.user.customStatus || m.user.statusEmoji ? `${m.user.statusEmoji || ''} ${m.user.customStatus || ''}`.trim() : '@' + m.user.username))));
         }),
       ]));
@@ -1665,3 +1757,13 @@ B.servers = {
     ]);
   },
 };
+
+// Crossing between wide and narrow windows changes how the member list shows.
+addEventListener('resize', () => {
+  const S = B.servers;
+  const n = S.narrow();
+  if (n === S.wasNarrow) return;
+  S.wasNarrow = n;
+  S.renderMembers();
+  if (S.activeChannel) S.renderHead();
+});

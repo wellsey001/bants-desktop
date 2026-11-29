@@ -76,7 +76,7 @@ B.ai = {
     }
   },
   catchUpButton(kind, id, where) {
-    if (!B.ai.features().catchUp) return null;
+    if (!B.ai.features().catchUp) return ''; // (not null: headers use replaceChildren, which would print "null")
     return B.h('button.icon-btn', { title: 'Catch me up (AI summary)', onclick: () => B.ai.catchUp(kind, id, where) }, '✨');
   },
 };

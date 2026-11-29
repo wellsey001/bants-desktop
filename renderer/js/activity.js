@@ -82,6 +82,7 @@ B.activity = {
 
   changed(userId) {
     B.ui.renderHead?.();
+    B.servers?.renderMembers?.();
     // An open profile card for them: show the new activity.
     const pop = B.profiles?.pop;
     if (pop?.dataset.user && Number(pop.dataset.user) === userId) B.profiles.refreshActivity?.(pop, userId);
