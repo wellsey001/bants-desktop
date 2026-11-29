@@ -234,6 +234,7 @@ B.ui = {
     B.ui.head.replaceChildren(
       B.avatar(s.title(c), s.avatarOf(c), 42, c.type === 'group'),
       B.h('div.who', { onclick: () => B.ui.chatInfo(c) }, B.h('div.title', s.title(c)), B.h('div.sub', sub)),
+      B.ai.catchUpButton('c', c.id, s.title(c)),
       B.h('button.icon-btn', { title: 'Voice call', onclick: () => B.calls.start(c, false) }, '📞'),
       B.h('button.icon-btn', { title: 'Video call', onclick: () => B.calls.start(c, true) }, '🎥'),
       B.h('button.icon-btn', { title: 'Chat info', onclick: () => B.ui.chatInfo(c) }, 'ℹ️'),
@@ -306,6 +307,7 @@ B.ui = {
       ['↪', 'Forward', () => B.ui.forwardDialog(m)],
       mine && m.kind === 'text' && Date.now() - m.createdAt < 15 * 60_000 ? ['✏️', 'Edit', () => B.composer.edit(m)] : null,
       m.reactions?.length ? ['😀', 'View reactions', () => B.reactors.chat(m)] : null,
+      m.body && m.kind === 'text' && B.ai.features().translate ? ['🌐', B.ai.translations.get('c' + m.id)?.open ? 'Hide translation' : 'Translate', () => B.ai.translate('c', m)] : null,
       mine ? ['ℹ️', 'Info', () => B.ui.messageInfo(conv, m)] : null,
       mine ? ['↶', 'Unsend', () => B.ui.confirm('Unsend this message?', "It'll disappear from everyone's phone in this chat.", 'Unsend', () => s.unsend(m).catch((e) => B.toast(e.message)))] : null,
     ], { header });

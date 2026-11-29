@@ -7,6 +7,7 @@ B.osName = B.isLinux ? 'Linux' : 'Windows';
 
 if (B.isWeb && !window.desktop) {
   let openChat = () => {};
+  const shownNotes = new Map(); // tag → the newest Notification for it
   let unread = 0;
   const title = () => { document.title = unread ? `(${unread > 99 ? '99+' : unread}) Bants` : 'Bants'; };
 
@@ -21,9 +22,11 @@ if (B.isWeb && !window.desktop) {
       try {
         const n = new Notification(t, { body, tag: tag || undefined, silent: !!silent, icon: 'img/icon.png' });
         n.onclick = () => { window.focus(); if (tag) openChat(tag); n.close(); };
+        if (tag) shownNotes.set(tag, n);
       } catch { /* some phones only allow notifications from the service worker */ }
     },
     onOpenChat: (cb) => { openChat = cb; },
+    clearNotifications: (tag) => { shownNotes.get(tag)?.close(); shownNotes.delete(tag); },
     onUpdateReady: () => {},
     // Phones freeze background tabs: reconnect as soon as the page is looked at again.
     onResume: (cb) => document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && cb()),

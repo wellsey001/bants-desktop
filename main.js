@@ -47,6 +47,8 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: true,
+      // Watch together starts the video for everyone at once.
+      autoplayPolicy: 'no-user-gesture-required',
     },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -75,7 +77,8 @@ function createWindow() {
         },
       };
     }
-    if (/^https?:/.test(url)) shell.openExternal(url);
+    // "Listen along" opens the Spotify app.
+    if (/^(https?|spotify):/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('did-create-window', (child, { frameName }) => {
@@ -188,14 +191,27 @@ ipcMain.on('unread', (_e, count) => {
   refreshTrayMenu();
 });
 
+// Notifications by tag, so ones you've read on another device can be taken away.
+const shownNotes = new Map(); // tag → Set<Notification>
 ipcMain.on('notify', (_e, { title, body, tag, silent }) => {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body, silent: !!silent, icon: path.join(__dirname, 'build', 'icon.png') });
+  const forget = () => shownNotes.get(tag)?.delete(n);
   n.on('click', () => {
+    forget();
     show();
     win?.webContents.send('open-chat', tag);
   });
+  n.on('close', forget);
+  if (tag) {
+    if (!shownNotes.has(tag)) shownNotes.set(tag, new Set());
+    shownNotes.get(tag).add(n);
+  }
   n.show();
+});
+ipcMain.on('clear-notifications', (_e, tag) => {
+  for (const n of shownNotes.get(String(tag)) || []) { try { n.close(); } catch { /* already gone */ } }
+  shownNotes.delete(String(tag));
 });
 
 ipcMain.on('show', show);
@@ -306,6 +322,12 @@ function badge(count) {
 
 app.whenReady().then(() => {
   // Calls need the microphone and camera, and voice channels can share a screen.
+  // YouTube's player refuses to load inside an app page with no web address ("error 153"), so
+  // tell it where it's embedded.
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube-nocookie.com/*', 'https://www.youtube.com/*'] }, (d, cb) => {
+    if (!d.requestHeaders.Referer) d.requestHeaders.Referer = 'https://bants.app/';
+    cb({ requestHeaders: d.requestHeaders });
+  });
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
     cb(['media', 'display-capture', 'notifications', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
   });
