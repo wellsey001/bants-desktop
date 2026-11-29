@@ -110,6 +110,7 @@ B.msgs = {
         break;
       case 'audio':
         out.push(B.h('audio', { src: url, controls: true, preload: 'none' }));
+        if (m.media) out.push(B.ai.transcriptBit(m.media));
         break;
       case 'file':
         out.push(B.h('div.file', { onclick: () => window.open(url) },
@@ -125,6 +126,8 @@ B.msgs = {
     }
     if (m.body && m.kind !== 'poll' && m.kind !== 'location') {
       out.push(B.h('div.text', B.linkify(m.body)));
+      const tr = B.ai.under('c', m.id);
+      if (tr) out.push(tr);
     }
     const p = m.meta?.preview;
     if (p?.url) {

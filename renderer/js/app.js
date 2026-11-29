@@ -21,12 +21,13 @@ B.notify = {
     const who = s.nameOf(c, m.senderId);
     const title = c.type === 'group' ? s.title(c) : who;
     const body = (c.type === 'group' ? who + ': ' : '') + s.preview(m);
+    B.notifyClear.shown.set(String(c.id), Math.max(m.id, B.notifyClear.shown.get(String(c.id)) || 0));
     window.desktop?.notify({ title, body: body.slice(0, 200), tag: String(c.id), silent: true });
   },
 
-  plain(title, body, silent = false) {
+  plain(title, body, silent = false, tag = '') {
     if (localStorage.getItem('notify') === 'off') return;
-    window.desktop?.notify({ title, body, tag: '', silent });
+    window.desktop?.notify({ title, body, tag, silent });
   },
 };
 
@@ -52,8 +53,15 @@ B.app = {
     B.web.ready();
     B.realtime.on((ev) => B.store.handle(ev));
     B.activity.start();
+    B.extras.start();
+    B.together.start();
     B.realtime.start();
-    window.desktop?.onOpenChat((tag) => tag && B.ui.openChat(Number(tag)));
+    // Tapping a notification: "12" is a chat, "ch34" a server channel.
+    window.desktop?.onOpenChat((tag) => {
+      if (!tag) return;
+      if (String(tag).startsWith('ch')) { B.servers.setMode?.('servers'); B.servers.openChannel(Number(String(tag).slice(2))); }
+      else B.ui.openChat(Number(tag));
+    });
     window.desktop?.onUpdateReady((v) => B.ui.showUpdate(v));
     window.desktop?.onResume(() => B.realtime.reconnectNow());
   },

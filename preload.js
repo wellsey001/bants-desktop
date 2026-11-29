@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('desktop', {
   activityNow: () => ipcRenderer.invoke('activity-now'),
   onActivity: (cb) => ipcRenderer.on('activity', (_e, a) => cb(a)),
   notify: (n) => ipcRenderer.send('notify', n),
+  clearNotifications: (tag) => ipcRenderer.send('clear-notifications', tag),
   show: () => ipcRenderer.send('show'),
   version: () => ipcRenderer.invoke('version'),
   isFocused: () => ipcRenderer.invoke('focused'),

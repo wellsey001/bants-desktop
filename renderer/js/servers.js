@@ -226,7 +226,7 @@ B.servers = {
           const level = S.notifyLevel(c);
           if (ev.mentioned ? level !== 'none' : level === 'all') {
             B.sounds.play(ev.mentioned ? 'mention' : 'message');
-            B.notify.plain(`${S.shown(m.author)} in ${s?.name || 'a server'}`, `#${c?.name || ''}: ${m.poll ? '📊 ' + m.poll.question : m.attachments?.some((a) => a.mime.startsWith('audio/')) ? '🎤 Voice message' : S.plain(m.body, m.serverId)}`.slice(0, 200), true);
+            B.notify.plain(`${S.shown(m.author)} in ${s?.name || 'a server'}`, `#${c?.name || ''}: ${m.poll ? '📊 ' + m.poll.question : m.attachments?.some((a) => a.mime.startsWith('audio/')) ? '🎤 Voice message' : S.plain(m.body, m.serverId)}`.slice(0, 200), true, 'ch' + m.channelId);
           }
         }
         if (m.channelId === S.activeChannel) { S.renderMessages(); S.renderTyping(); }
@@ -674,6 +674,7 @@ B.servers = {
       B.h('div.ch-big', thread ? '🧵' : c.type === 'announcement' ? '📣' : c.type === 'forum' ? '💬' : '#'),
       B.h('div.who', B.h('div.title', c.name), B.h('div.sub', c.topic || (thread ? 'Thread' : S.serverOf(c)?.name || ''))),
       thread ? B.h('button.icon-btn', { title: 'Back to channel', onclick: () => S.openChannel(c.parentId) }, '↩') : B.h('button.icon-btn', { title: 'Threads', onclick: () => S.threadsDialog(c) }, '🧵'),
+      B.ai.catchUpButton('s', c.id, '#' + c.name),
       B.h('button.icon-btn', { title: 'Search', onclick: () => B.community.searchDialog(S.serverOf(c)) }, '🔍'),
       B.h('button.icon-btn', { title: 'Pinned messages', onclick: () => S.pinsDialog(c) }, '📌'),
       B.h('button.icon-btn', { title: 'Members', onclick: () => S.membersDialog(S.serverOf(c)) }, '👥'),
@@ -751,6 +752,8 @@ B.servers = {
     const st = B.calls.state;
     const inHere = st?.voice === c.id;
     const flags = new Map((c.voiceMembers || []).map((v) => [v.id, v]));
+    const outer = el;
+    el = B.together.parts(outer, c); // an activity (video, game) sits above everything else
 
     if (!inHere) {
       const here = (c.voiceMembers || []).map((v) => S.member(c.serverId, v.id)).filter(Boolean);
@@ -853,7 +856,7 @@ B.servers = {
       title: S.pop ? 'Put the videos back in the main window' : 'Pop the videos out into their own window',
       onclick: () => (S.pop ? B.popout.close() : B.popout.open(c)),
     }, B.h('span', S.pop ? '↙️' : '↗️'), B.h('span', S.pop ? 'Pop in' : 'Pop out')) : null;
-    const controls = B.h('div.stage-controls', B.voiceButtons(false), theatreBtn, popBtn, stageBtns,
+    const controls = B.h('div.stage-controls', B.voiceButtons(false), B.together.button(c), theatreBtn, popBtn, stageBtns,
       hands.length ? B.h('button.vc-btn.active', { onclick: () => hands.forEach((a) => B.vx.speaker(a.user.id, true)) }, B.h('span', '✋'), B.h('span', `Invite ${hands.length} to speak`)) : null,
       B.calls.screenStream && B.calls.screenQuality ? B.h('span.stage-q', `${B.calls.screenQuality.res === 'source' ? 'Source' : B.calls.screenQuality.res + 'p'} · ${B.calls.screenQuality.fps} fps`) : null);
     fill(el,
@@ -971,8 +974,9 @@ B.servers = {
         m.author?.id === s.ownerId ? B.h('span', { title: 'Owner' }, ' 👑') : null,
         B.h('span.time', B.clock(m.createdAt))),
       m.poll ? B.community.renderPoll(m) : m.body ? B.h('div.text', S.rich(m.body, s), m.editedAt ? B.h('span.edited', ' (edited)') : null) : null,
+      m.body ? B.ai.under('s', m.id) : null,
       (m.attachments || []).map((a) => (a.mime.startsWith('audio/')
-        ? B.h('div.srv-voice', '🎤', B.h('audio', { controls: true, preload: 'metadata', src: B.api.mediaUrl(a.id) }))
+        ? [B.h('div.srv-voice', '🎤', B.h('audio', { controls: true, preload: 'metadata', src: B.api.mediaUrl(a.id) })), B.ai.transcriptBit(a.id)]
         : m.meta?.sticker
         ? B.h('img.sticker-img', { src: B.api.mediaUrl(a.id), alt: 'Sticker' })
         : a.mime.startsWith('image/')
@@ -1008,6 +1012,7 @@ B.servers = {
     B.ui.menu(x, y, [
       has(p, P.SEND_MESSAGES) ? ['↩', 'Reply', () => S.reply(m)] : null,
       m.body ? ['📋', 'Copy text', () => navigator.clipboard.writeText(S.plain(m.body, s.id))] : null,
+      m.body && B.ai.features().translate ? ['🌐', B.ai.translations.get('s' + m.id)?.open ? 'Hide translation' : 'Translate', () => B.ai.translate('s', m)] : null,
       m.reactions?.length ? ['😀', 'View reactions', () => B.reactors.channel(s.id, m)] : null,
       c.type !== 'thread' && has(p, P.CREATE_THREADS) ? ['🧵', 'Start a thread', async () => {
         try {
@@ -1138,7 +1143,9 @@ B.servers = {
       return;
     }
     const pollBtn = !S.editing && c.type !== 'thread' ? B.h('button.icon-btn.picker-btn', { title: 'Make a poll', onclick: () => B.community.pollDialog(c) }, '📊') : null;
-    fill(el, banner, gifBit, suggest, B.h('div.row-in', pollBtn,
+    const target = { channelId: c.id, name: '#' + c.name };
+    const schedBtn = !S.editing ? B.sched.button(target, () => box.value, () => { box.value = ''; autosize(); }) : null;
+    fill(el, B.sched.banner(target), banner, gifBit, suggest, B.h('div.row-in', pollBtn, schedBtn,
       B.h('button.icon-btn.picker-btn', { title: 'Emoji', onclick: (e) => S.togglePicker(e.currentTarget, 'emoji') }, '😀'),
       !S.editing && has(c.permissions, P.ATTACH_FILES) ? B.h('button.icon-btn.picker-btn.mic-btn' + (B.community.recording ? '.rec' : ''), {
         title: B.community.recording ? 'Stop and send' : 'Record a voice message',

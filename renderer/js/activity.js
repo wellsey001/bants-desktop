@@ -38,7 +38,15 @@ B.activity = {
         B.h('b', a.kind === 'game' ? a.name : a.details || a.name),
         a.kind === 'music' && a.state ? B.h('div', 'by ' + a.state) : null,
         B.h('div.act-time', B.activity.since(a)))),
+      a.kind === 'music' && a !== B.activity.mine ? B.h('button.btn.white.listen-along', { onclick: () => B.activity.listenAlong(a) }, '▶ Listen along on Spotify') : null,
     ];
+  },
+
+  /** Opens the same song in Spotify (the app on a computer, the website otherwise). */
+  listenAlong(a) {
+    const q = [a.details || a.name, a.state].filter(Boolean).join(' ');
+    const url = B.isWeb ? `https://open.spotify.com/search/${encodeURIComponent(q)}` : `spotify:search:${encodeURIComponent(q)}`;
+    window.open(url, '_blank', 'noopener');
   },
 
   enabled(kind) {

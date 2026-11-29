@@ -48,10 +48,12 @@ B.composer = {
     } });
     const pickerBtn = B.h('button.icon-btn', { title: 'Emoji, GIFs and stickers', onclick: (e) => c.togglePicker(e.currentTarget) }, '😀');
     c.el = B.h('div.composer',
+      B.sched.banner({ conversationId: convId }),
       c.top,
       B.h('div.row-in',
         B.h('button.icon-btn', { title: 'Attach', onclick: (e) => c.attachMenu(e.currentTarget, fileInput) }, '📎'),
         pickerBtn,
+        B.sched.button({ conversationId: convId, name: B.store.title(B.store.conversations.get(convId)) }, () => c.input.value, () => { c.input.value = ''; c.autosize(); }),
         c.input,
         fileInput,
         B.h('button.btn.send', { title: 'Send (Enter)', onclick: () => c.send() }, 'Send'),
