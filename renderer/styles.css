@@ -656,3 +656,11 @@ body:has(> .secure-bar) > #app { flex: 1; min-height: 0; height: auto; }
 .reactors-row { display: flex; align-items: center; gap: 10px; padding: 6px 2px; }
 .reactors-name { flex: 1; font-weight: 700; }
 .reactors-super { font-size: 18px; }
+
+/* Pop-out voice window */
+body.popout { display: flex; flex-direction: column; height: 100vh; margin: 0; overflow: hidden; background: var(--bg); }
+.popout-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--yellow); color: #111; border-bottom: var(--chunk); font-size: 15px; }
+.popout-head .popout-sub { color: #444; font-size: 13px; }
+.popout-head .icon-btn { width: 32px; height: 32px; }
+.popout-head .icon-btn.on { background: var(--purple); }
+.popout-stage { flex: 1; min-height: 0; }

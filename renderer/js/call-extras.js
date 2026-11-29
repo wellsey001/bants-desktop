@@ -152,7 +152,8 @@ B.speaking = {
 
   /** Anything with data-speak="<userId>" gets the green ring while they talk. */
   paint() {
-    for (const el of document.querySelectorAll('[data-speak]')) el.classList.toggle('speaking', B.speaking.set.has(Number(el.dataset.speak)));
+    const docs = [document, B.servers?.pop?.win?.document].filter(Boolean);
+    for (const d of docs) for (const el of d.querySelectorAll('[data-speak]')) el.classList.toggle('speaking', B.speaking.set.has(Number(el.dataset.speak)));
   },
 };
 

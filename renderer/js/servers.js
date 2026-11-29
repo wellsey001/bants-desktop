@@ -731,9 +731,22 @@ B.servers = {
    */
   renderStage() {
     const S = B.servers;
-    const el = S.stageEl;
+    // Popped out: the voice channel you're in draws in its own window (see popout.js), and the
+    // main window shows a note in its place.
+    if (S.pop) {
+      if (B.calls.state?.voice !== S.pop.channelId) B.popout.close();
+      else S.drawStage(S.pop.el, S.channel(S.pop.channelId));
+    }
     const c = S.channel(S.activeChannel);
-    if (!el || !c || c.type !== 'voice') return;
+    if (!S.stageEl || !c || c.type !== 'voice') return;
+    if (S.pop?.channelId === c.id) return B.popout.placeholder(S.stageEl);
+    S.drawStage(S.stageEl, c);
+  },
+
+  drawStage(el, c) {
+    const S = B.servers;
+    if (!el || !c) return;
+    const tiles = (el._tiles ||= new Map());
     const s = S.serverOf(c);
     const st = B.calls.state;
     const inHere = st?.voice === c.id;
@@ -741,7 +754,7 @@ B.servers = {
 
     if (!inHere) {
       const here = (c.voiceMembers || []).map((v) => S.member(c.serverId, v.id)).filter(Boolean);
-      S.tiles = new Map();
+      tiles.clear();
       fill(el, B.h('div.stage-empty',
         B.h('div.ch-big', '🔊'),
         B.h('h2.brico', c.name),
@@ -778,11 +791,11 @@ B.servers = {
     if (!S.focus) S.focus = entries.find((e) => e.screen && !e.mine)?.key || null;
 
     const tile = (e) => {
-      let t = S.tiles.get(e.key);
+      let t = tiles.get(e.key);
       if (!t) {
         const v = B.h('video', { autoplay: true, playsInline: true, muted: true });
         t = { el: B.h('div.vtile', { onclick: () => { S.focus = S.focus === e.key ? null : e.key; S.renderStage(); }, ondblclick: () => t.el.requestFullscreen?.().catch(() => {}) }), v, face: null, label: B.h('div.vlabel') };
-        S.tiles.set(e.key, t);
+        tiles.set(e.key, t);
       }
       const showVideo = e.screen || (e.video && e.stream?.getVideoTracks().length);
       t.el.className = 'vtile' + (e.screen ? ' screen' : '') + (S.focus === e.key ? ' focused' : '') + (e.mine && !e.screen ? ' mine' : '') + (e.mine && B.devices.facing === 'environment' ? ' rear' : '');
@@ -805,7 +818,7 @@ B.servers = {
       t.el.replaceChildren(face, t.label, full);
       return t.el;
     };
-    for (const key of [...S.tiles.keys()]) if (!entries.some((e) => e.key === key)) S.tiles.delete(key);
+    for (const key of [...tiles.keys()]) if (!entries.some((e) => e.key === key)) tiles.delete(key);
 
     // Theatre mode: just the stream big, everyone as little faces underneath.
     const screens = entries.filter((e) => e.screen);
@@ -836,7 +849,11 @@ B.servers = {
       title: S.theatre ? 'Leave theatre mode' : 'Theatre mode: just the stream',
       onclick: () => { S.theatre = !S.theatre; S.renderStage(); },
     }, B.h('span', '🎭'), B.h('span', S.theatre ? 'Exit theatre' : 'Theatre')) : null;
-    const controls = B.h('div.stage-controls', B.voiceButtons(false), theatreBtn, stageBtns,
+    const popBtn = B.popout.available() ? B.h('button.vc-btn', {
+      title: S.pop ? 'Put the videos back in the main window' : 'Pop the videos out into their own window',
+      onclick: () => (S.pop ? B.popout.close() : B.popout.open(c)),
+    }, B.h('span', S.pop ? '↙️' : '↗️'), B.h('span', S.pop ? 'Pop in' : 'Pop out')) : null;
+    const controls = B.h('div.stage-controls', B.voiceButtons(false), theatreBtn, popBtn, stageBtns,
       hands.length ? B.h('button.vc-btn.active', { onclick: () => hands.forEach((a) => B.vx.speaker(a.user.id, true)) }, B.h('span', '✋'), B.h('span', `Invite ${hands.length} to speak`)) : null,
       B.calls.screenStream && B.calls.screenQuality ? B.h('span.stage-q', `${B.calls.screenQuality.res === 'source' ? 'Source' : B.calls.screenQuality.res + 'p'} · ${B.calls.screenQuality.fps} fps`) : null);
     fill(el,

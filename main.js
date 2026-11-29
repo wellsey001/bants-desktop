@@ -63,9 +63,31 @@ function createWindow() {
   });
 
   // Links open in your normal browser.
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    // The pop-out voice window: a blank page the app fills in itself.
+    if (frameName === 'bants-popout' && (url === '' || url === 'about:blank')) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 960, height: 620, minWidth: 360, minHeight: 260,
+          title: 'Bants', icon: path.join(__dirname, 'build', 'icon.png'),
+          autoHideMenuBar: true, backgroundColor: '#17161B',
+        },
+      };
+    }
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
+  });
+  win.webContents.on('did-create-window', (child, { frameName }) => {
+    if (frameName !== 'bants-popout') return;
+    popout = child;
+    child.setMenuBarVisibility(false);
+    child.on('closed', () => { if (popout === child) popout = null; });
+    // Links clicked in it open in the browser, like the main window.
+    child.webContents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:/.test(url)) shell.openExternal(url);
+      return { action: 'deny' };
+    });
   });
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith('file://')) {
@@ -74,6 +96,12 @@ function createWindow() {
     }
   });
 }
+
+// The pop-out voice window can float above everything else.
+let popout = null;
+ipcMain.on('popout-on-top', (_e, on) => {
+  if (popout && !popout.isDestroyed()) popout.setAlwaysOnTop(!!on, 'floating');
+});
 
 // A different app icon picked in Settings: the normal icon turned round the colour wheel, or greyed out.
 function tint(img, hue, grey) {

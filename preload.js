@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('desktop', {
   platform: process.platform,
   setUnread: (count) => ipcRenderer.send('unread', count),
   setAppIcon: (icons) => ipcRenderer.send('app-icon', icons),
+  popoutOnTop: (on) => ipcRenderer.send('popout-on-top', on),
   notify: (n) => ipcRenderer.send('notify', n),
   show: () => ipcRenderer.send('show'),
   version: () => ipcRenderer.invoke('version'),
