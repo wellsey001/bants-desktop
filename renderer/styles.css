@@ -664,3 +664,15 @@ body.popout { display: flex; flex-direction: column; height: 100vh; margin: 0; o
 .popout-head .icon-btn { width: 32px; height: 32px; }
 .popout-head .icon-btn.on { background: var(--purple); }
 .popout-stage { flex: 1; min-height: 0; }
+
+/* First-time server setup */
+.setup-card { text-align: left; max-width: 440px; width: calc(100vw - 32px); max-height: calc(100dvh - 40px); overflow-y: auto; }
+.setup-card img, .setup-card h1, .setup-card > p { text-align: center; display: block; margin-left: auto; margin-right: auto; }
+.setup-card label { display: block; font-weight: 800; margin: 12px 0 4px; }
+.setup-card .field { margin-bottom: 6px; width: 100%; box-sizing: border-box; }
+.setup-card .btn { width: 100%; margin-top: 10px; }
+.setup-modes { display: grid; gap: 6px; margin-bottom: 6px; }
+.setup-mode { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 12px; border: 2px solid var(--outline); background: var(--card); color: var(--text); cursor: pointer; font: inherit; }
+.setup-mode span { font-size: 12.5px; color: var(--muted); }
+.setup-mode.on { border-color: var(--purple); box-shadow: 0 0 0 2px var(--purple); }
+.setup-card label, .setup-card .hint { text-align: left; }

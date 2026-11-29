@@ -91,9 +91,10 @@ Object.assign(B.calls, {
         await tx.sender.setParameters(params);
       } catch {}
     };
-    set(p.camTx, CAM_BITRATE[prefs.camRes] || CAM_BITRATE[720], prefs.camFps);
+    set(p.camTx, Math.round((CAM_BITRATE[prefs.camRes] || CAM_BITRATE[720]) * (prefs.camFps >= 60 ? 1.5 : 1)), prefs.camFps);
     const q = B.calls.screenQuality || { res: '1080', fps: 30 };
-    const fpsScale = q.fps >= 60 ? 1.6 : q.fps <= 15 ? 0.6 : 1;
+    // More frames need more data: 60 fps about 1.6×, 120–144 fps about 2.2–2.5×.
+    const fpsScale = q.fps >= 144 ? 2.5 : q.fps >= 120 ? 2.2 : q.fps >= 60 ? 1.6 : q.fps <= 15 ? 0.6 : 1;
     set(p.screenTx, Math.round((SCREEN_BITRATE[q.res] || SCREEN_BITRATE[1080]) * fpsScale), q.fps);
   },
 
@@ -201,9 +202,9 @@ Object.assign(B.calls, {
     const note = B.h('div.hint');
     const draw = () => {
       resRow.replaceChildren(...[['720', '720p'], ['1080', '1080p'], ['source', 'Source']].map(([k, l]) => B.h('button.chip' + (res === k ? '.on' : ''), { onclick: () => { res = k; draw(); } }, l)));
-      fpsRow.replaceChildren(...[15, 30, 60].map((f) => B.h('button.chip' + (fps === f ? '.on' : ''), { onclick: () => { fps = f; draw(); } }, `${f} fps`)));
+      fpsRow.replaceChildren(...[15, 30, 60, 120, 144].map((f) => B.h('button.chip' + (fps === f ? '.on' : ''), { onclick: () => { fps = f; draw(); } }, `${f} fps`)));
       const people = B.calls.state?.participants.size || 0;
-      note.textContent = (fps >= 60 ? 'Smooth for games and videos. ' : fps <= 15 ? 'Best for slides and documents. ' : 'Good for most things. ')
+      note.textContent = (fps > 60 ? `Super smooth, for fast games. Your screen needs to run at ${fps} Hz or more, and you need a fast upload. ` : fps >= 60 ? 'Smooth for games and videos. ' : fps <= 15 ? 'Best for slides and documents. ' : 'Good for most things. ')
         + (res === 'source' ? 'Source sends your screen at full resolution. ' : '')
         + (people > 1 ? `You're sending to ${people} people, so higher settings need a fast upload.` : '');
     };

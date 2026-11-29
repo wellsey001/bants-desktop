@@ -69,8 +69,19 @@ B.app = {
       if (v) {
         server = B.api.normalise(v);
         serverLine.textContent = 'Server: ' + server.replace(/^https?:\/\//, '');
+        check();
       }
     };
+    // Which server is this? A brand-new one goes to the setup screen; otherwise show its name.
+    const sub = B.h('p', 'Sign in with your Bants account');
+    const check = async () => {
+      try {
+        const info = await (await fetch(server + '/api/server')).json();
+        if (info.setupNeeded) return B.app.setup(server);
+        sub.textContent = info.serverName && info.serverName !== 'Bants' ? `Sign in to ${info.serverName}` : 'Sign in with your Bants account';
+      } catch { /* can't reach it yet: signing in will say so */ }
+    };
+    check();
     const go = async () => {
       if (!user.value.trim() || !pass.value) return (err.textContent = 'Enter your username and password');
       btn.disabled = true;
@@ -93,12 +104,75 @@ B.app = {
     B.$('#app').replaceChildren(B.h('div.login', B.h('div.card.chunky',
       B.h('img', { src: 'img/logo.png', alt: 'Bants' }),
       B.h('h1.brico', 'Bants'),
-      B.h('p', 'Sign in with your Bants account'),
+      sub,
       user, pass, err, btn, serverLine,
       B.isWeb
         ? B.h('p', { style: { fontSize: '13px', marginTop: '12px' } }, 'No account? ', B.h('a', { href: '#', onclick: (e) => { e.preventDefault(); B.app.register(); } }, 'Make one'))
         : B.h('p', { style: { fontSize: '12px', marginTop: '12px' } }, 'No account? Make one in the Bants phone app first.'))));
     setTimeout(() => user.focus(), 0);
+  },
+
+  /**
+   * First-time setup of a brand-new server: name it, make the owner's account (the admin) and
+   * choose who can join. Needs the setup code from the server's log, so only whoever runs the
+   * server can do it.
+   */
+  setup(server = B.api.server) {
+    const f = (placeholder, extra = {}) => B.h('input.field', { placeholder, ...extra });
+    const code = f('XXXX-XXXX', { autocomplete: 'off', style: { textTransform: 'uppercase', letterSpacing: '2px' } });
+    const sname = f('Server name, e.g. The Lads', { maxLength: 40 });
+    const name = f('Your name (what friends see)', { autocomplete: 'name', maxLength: 50 });
+    const user = f('Username', { autocomplete: 'username', maxLength: 24 });
+    const pass = f('Password (8+ characters)', { type: 'password', autocomplete: 'new-password' });
+    let mode = 'invite';
+    const invite = f('Sign-up code to give your friends', { maxLength: 64 });
+    const modes = B.h('div.setup-modes');
+    const drawModes = () => {
+      modes.replaceChildren(...[
+        ['invite', '🔑 With a sign-up code', 'Only people you give the code to'],
+        ['open', '🌍 Anyone', 'Anyone who finds your server'],
+        ['closed', '🔒 Nobody yet', 'Turn sign-ups on later on the admin page'],
+      ].map(([id, label, hint]) => B.h('button.setup-mode' + (mode === id ? '.on' : ''), {
+        type: 'button', onclick: () => { mode = id; drawModes(); },
+      }, B.h('b', label), B.h('span', hint))));
+      invite.style.display = mode === 'invite' ? '' : 'none';
+    };
+    drawModes();
+    const err = B.h('div.err');
+    const btn = B.h('button.btn', 'Finish setup');
+    const go = async () => {
+      if (!code.value.trim()) return (err.textContent = 'Enter the setup code from the server’s log');
+      if (!user.value.trim() || pass.value.length < 8) return (err.textContent = 'Pick a username and a password of at least 8 characters');
+      btn.disabled = true;
+      err.textContent = '';
+      try {
+        B.api.server = server;
+        const r = await B.api.post('/api/setup', {
+          code: code.value.trim(), serverName: sname.value.trim() || 'Bants',
+          username: user.value.trim(), password: pass.value, displayName: name.value.trim() || user.value.trim(),
+          registration: mode, inviteCode: invite.value.trim(), deviceName: B.isWeb ? 'Web browser' : B.isLinux ? 'Linux PC' : 'Windows PC',
+        });
+        B.api.token = r.token;
+        await B.app.enter();
+        B.toast(mode === 'invite' ? `All set! Friends sign up with the code "${invite.value.trim()}".` : 'All set! Your server is ready.');
+      } catch (e) {
+        err.textContent = e.message;
+        btn.disabled = false;
+      }
+    };
+    btn.onclick = go;
+    B.$('#app').replaceChildren(B.h('div.login', B.h('div.card.chunky.setup-card',
+      B.h('img', { src: 'img/logo.png', alt: 'Bants' }),
+      B.h('h1.brico', 'Set up your Bants server'),
+      B.h('p', 'Welcome! This server is brand new. Set it up, and your account becomes its admin.'),
+      B.h('label', 'Setup code'),
+      code,
+      B.h('div.hint', 'It’s in the server’s log (Unraid: the container’s Logs button; Docker: docker logs bants-server).'),
+      B.h('label', 'Your server'), sname,
+      B.h('label', 'Your account'), name, user, pass,
+      B.h('label', 'Who can make an account?'), modes, invite,
+      err, btn)));
+    setTimeout(() => code.focus(), 0);
   },
 
   /** Making an account (the web version, since there's no phone app on iPhones). */

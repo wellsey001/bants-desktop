@@ -14,9 +14,9 @@ B.devices = {
       gate: typeof p.gate === 'number' ? p.gate : 0.035, // how loud you need to be to get through on Strong
       // Voice channels: camera and screen share quality, like Discord's.
       camRes: ['360', '720', '1080'].includes(p.camRes) ? p.camRes : '720',
-      camFps: [15, 30].includes(p.camFps) ? p.camFps : 30,
+      camFps: [15, 30, 60].includes(p.camFps) ? p.camFps : 30,
       screenRes: ['720', '1080', 'source'].includes(p.screenRes) ? p.screenRes : '1080',
-      screenFps: [15, 30, 60].includes(p.screenFps) ? p.screenFps : 30,
+      screenFps: [15, 30, 60, 120, 144].includes(p.screenFps) ? p.screenFps : 30,
       screenAudio: !!p.screenAudio,
       // Which video format to ask for first. VP8 always plays everywhere.
       codec: ['auto', 'vp9', 'h264', 'av1'].includes(p.codec) ? p.codec : 'auto',
@@ -41,7 +41,7 @@ B.devices = {
     if (p.mic && p.mic !== 'default') audio.deviceId = { exact: p.mic };
     let v = false;
     if (video) {
-      v = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+      v = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: p.camFps || 30 } };
       if (p.camera) v.deviceId = { exact: p.camera };
       else v.facingMode = { ideal: B.devices.facing };
     }
@@ -235,7 +235,7 @@ B.devices = {
     const camQuality = B.h('div.filters', { style: { padding: 0, flexWrap: 'wrap' } });
     const drawCamQuality = () => camQuality.replaceChildren(
       ...[['360', '360p'], ['720', '720p'], ['1080', '1080p']].map(([k, l]) => B.h('button.chip' + (camRes === k ? '.on' : ''), { onclick: () => { camRes = k; drawCamQuality(); } }, l)),
-      ...[15, 30].map((f) => B.h('button.chip' + (camFps === f ? '.on' : ''), { onclick: () => { camFps = f; drawCamQuality(); } }, `${f} fps`)));
+      ...[15, 30, 60].map((f) => B.h('button.chip' + (camFps === f ? '.on' : ''), { title: f === 60 ? 'Smoothest. Your webcam needs to support 60 fps, or it uses the most it can.' : '', onclick: () => { camFps = f; drawCamQuality(); } }, `${f} fps`)));
     drawCamQuality();
     let codec = p.codec;
     let chimesOn = true;
