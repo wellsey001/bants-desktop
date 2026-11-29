@@ -34,6 +34,13 @@ No Windows? The same app runs in any web browser: open your Bants server's addre
 - Stage channels: moderators speak, everyone else listens and can raise a hand
 - Push to talk (works even when Bants isn't the window in front), noise suppression and a noise gate
 
+**Extras**
+- Schedule a message to send later (⏰ next to the message box). The server sends it, even if you're offline
+- Notifications for a chat disappear once you've read it on another device
+- Activities in voice channels: watch YouTube together in sync, Trivia and Draw & guess (🎮 Activities)
+- "Listen along" on someone's Spotify activity
+- If your server has an AI set up: 🌐 Translate a message, ✨ Catch me up on a busy chat, and 📝 Show text on voice notes
+
 **Profiles**
 - Avatars and banners (GIFs move), bio and pronouns
 - Profile themes, avatar decorations, profile effects and name styles
