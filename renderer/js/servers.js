@@ -695,17 +695,18 @@ B.servers = {
     const placed = new Set();
     const sections = [];
     const owner = members.find((m) => m.user.id === s.ownerId);
-    if (owner) { sections.push(['Server creator', [owner], 'owner']); placed.add(owner.user.id); }
+    const fixed = B.memberlist.fixed(s);
+    if (owner) { sections.push([fixed.owner.label, [owner], 'owner', fixed.owner.emoji]); placed.add(owner.user.id); }
     for (const r of B.memberlist.categories(s)) {
       // Like Discord: role sections only list people who are online; offline people go to the bottom.
       const inIt = members.filter((m) => m.online && !placed.has(m.user.id) && m.roleIds.includes(r.id)).sort(byName);
-      if (inIt.length) { sections.push([r.name, inIt]); inIt.forEach((m) => placed.add(m.user.id)); }
+      if (inIt.length) { sections.push([r.name, inIt, 'role', r.listEmoji]); inIt.forEach((m) => placed.add(m.user.id)); }
     }
     const rest = members.filter((m) => !placed.has(m.user.id));
     const on = rest.filter((m) => m.online).sort(byName);
     const off = rest.filter((m) => !m.online).sort(byName);
-    if (on.length) sections.push([s.memberListLabel || 'Online', on]);
-    if (off.length) sections.push(['Offline', off]);
+    if (on.length) sections.push([fixed.online.label, on, 'online', fixed.online.emoji]);
+    if (off.length) sections.push([fixed.offline.label, off, 'offline', fixed.offline.emoji]);
     return sections;
   },
 
@@ -727,8 +728,8 @@ B.servers = {
       B.h('div.mp-top', B.h('b', `${online} online`), B.h('span', ` · ${members.length} member${members.length === 1 ? '' : 's'}`),
         has(s.permissions, P.MANAGE_ROLES) ? B.h('button.icon-btn.flat.mp-edit', { title: 'Edit member list categories', onclick: () => B.memberlist.editCategories(s) }, '🗂️') : null,
         S.narrow() ? B.h('button.icon-btn.flat', { title: 'Close', onclick: () => S.toggleMembers() }, '✕') : null),
-      ...S.memberSections(s, members).flatMap(([title, people, kind]) => [
-        B.h('div.mp-head', kind === 'owner' ? title.toUpperCase() : `${title.toUpperCase()} — ${people.length}`),
+      ...S.memberSections(s, members).flatMap(([title, people, kind, emoji]) => [
+        B.h('div.mp-head', emoji ? B.h('span.mp-emoji', B.cemoji.label(emoji, 16)) : null, kind === 'owner' ? title.toUpperCase() : `${title.toUpperCase()} — ${people.length}`),
         ...people.map((m) => {
           const av = B.avatar(m.user.displayName, S.avatarOf(m), 34);
           if (m.online) av.append(B.h('div.dot'));
@@ -1548,8 +1549,8 @@ B.servers = {
       await S.loadMembers(s.id);
       const members = S.members.get(s.id) || [];
       const sections = S.memberSections(s, members);
-      list.replaceChildren(...sections.flatMap(([title, people, kind]) => [
-        B.h('div.cat', B.h('span.cat-name', kind === 'owner' ? title.toUpperCase() : `${title.toUpperCase()} — ${people.length}`)),
+      list.replaceChildren(...sections.flatMap(([title, people, kind, emoji]) => [
+        B.h('div.cat', B.h('span.cat-name', emoji ? B.cemoji.label(emoji, 16) : null, emoji ? ' ' : null, kind === 'owner' ? title.toUpperCase() : `${title.toUpperCase()} — ${people.length}`)),
         ...people.map((m) => {
           const av = B.avatar(m.user.displayName, S.avatarOf(m), 38);
           if (m.online) av.append(B.h('div.dot'));

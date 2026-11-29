@@ -108,39 +108,83 @@ B.memberlist = {
 
   // ───────────── categories editor ─────────────
 
+  /** The fixed sections' names and emojis (server creator, everyone else online, offline). */
+  fixed(s) {
+    const f = s.memberList || {};
+    return {
+      owner: { label: f.owner?.label || 'Server creator', emoji: f.owner?.emoji || null },
+      online: { label: f.online?.label || 'Online', emoji: f.online?.emoji || null },
+      offline: { label: f.offline?.label || 'Offline', emoji: f.offline?.emoji || null },
+    };
+  },
+
+  /** A small button showing a section's emoji; click to pick one (custom ones too) or take it off. */
+  emojiButton(get, set) {
+    const btn = B.h('button.cat-emoji', { type: 'button' });
+    const draw = () => {
+      const e = get();
+      btn.title = e ? 'Change or remove the emoji' : 'Add an emoji';
+      fill(btn, e ? B.cemoji.label(e, 20) : B.h('span.cat-emoji-add', '＋😀'));
+    };
+    const pick = (x, y) => B.ui.emojiPopup(x, y, (e) => { set(e); draw(); }, { custom: true });
+    btn.onclick = (ev) => {
+      const r = btn.getBoundingClientRect();
+      if (!get()) return pick(r.left, r.bottom + 6);
+      B.ui.menu(r.left, r.bottom + 6, [
+        ['😀', 'Change emoji', () => pick(r.left, r.bottom + 6)],
+        ['✕', 'Remove emoji', () => { set(null); draw(); }],
+      ]);
+      ev.stopPropagation();
+    };
+    draw();
+    return btn;
+  },
+
   editCategories(s) {
     const S = B.servers;
+    const M = B.memberlist;
     const members = S.members.get(s.id) || [];
     const countIn = (id) => members.filter((m) => m.roleIds.includes(id)).length;
-    // Working copy: [{ id?, name, colour, isNew }]
-    let cats = B.memberlist.categories(s).map((r) => ({ id: r.id, name: r.name, was: r.name, colour: r.colour }));
+    // Working copies.
+    let cats = M.categories(s).map((r) => ({ id: r.id, name: r.name, was: r.name, colour: r.colour, emoji: r.listEmoji || null }));
+    const fixed = M.fixed(s);
     const list = B.h('div.cat-edit');
-    const label = B.h('input.field', { value: s.memberListLabel || 'Online', maxLength: 40, placeholder: 'Online' });
     const newName = B.h('input.field', { placeholder: 'New category, e.g. Admins', maxLength: 100 });
     const existing = B.h('select.field');
+    const chips = B.h('div.chip-row');
     let dragging = null;
 
-    const chips = B.h('div.chip-row');
+    // A fixed section (server creator / everyone else / offline): its emoji and name, but it can't move.
+    const fixedRow = (key, placeholder, hint) => {
+      const name = B.h('input.field', { value: fixed[key].label, maxLength: 40, placeholder, oninput: () => { fixed[key].label = name.value; } });
+      return B.h('div.cat-row.fixed', B.h('span.cat-grip', key === 'owner' ? S.OWNER_MARK : '·'),
+        M.emojiButton(() => fixed[key].emoji, (e) => { fixed[key].emoji = e; }), name, B.h('span.hint', hint));
+    };
+
+    const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
     const draw = () => {
-      // Quick picks, minus any that are already categories.
-      fill(chips, ['Admins', 'Mods', 'Members', 'VIPs', 'Bots'].filter((n) => !cats.some((c) => c.name.trim().toLowerCase() === n.toLowerCase()))
+      fill(chips, ['Admins', 'Mods', 'Members', 'VIPs', 'Bots'].filter((n) => !cats.some((c) => same(c.name, n)))
         .map((n) => B.h('button.chip', { onclick: () => { newName.value = n; add(); } }, '＋ ' + n)));
       const unused = s.roles.filter((r) => !r.isDefault && !cats.some((c) => c.id === r.id));
       existing.replaceChildren(B.h('option', { value: '' }, unused.length ? 'Show an existing role as a category…' : 'Every role is already a category'),
         ...unused.map((r) => B.h('option', { value: r.id }, r.name)));
       existing.disabled = !unused.length;
       list.replaceChildren(
-        B.h('div.cat-fixed', B.h('span', S.OWNER_MARK), B.h('b', 'Server creator'), B.h('span.hint', 'always at the top')),
+        fixedRow('owner', 'Server creator', 'always at the top'),
         ...cats.map((c, i) => {
           const name = B.h('input.field', { value: c.name, maxLength: 100, oninput: () => { c.name = name.value; } });
           const row = B.h('div.cat-row', { draggable: true },
             B.h('span.cat-grip', { title: 'Drag to move' }, '⠿'),
+            M.emojiButton(() => c.emoji, (e) => { c.emoji = e; }),
             B.h('span.role-dot', { style: { background: c.colour != null ? '#' + c.colour.toString(16).padStart(6, '0') : 'var(--muted)' } }),
             name,
             B.h('span.hint', c.isNew ? 'new' : `${countIn(c.id)} ${countIn(c.id) === 1 ? 'person' : 'people'}`),
             B.h('button.icon-btn.flat', { title: 'Move up', disabled: i === 0, onclick: () => { [cats[i - 1], cats[i]] = [cats[i], cats[i - 1]]; draw(); } }, '↑'),
             B.h('button.icon-btn.flat', { title: 'Move down', disabled: i === cats.length - 1, onclick: () => { [cats[i + 1], cats[i]] = [cats[i], cats[i + 1]]; draw(); } }, '↓'),
             B.h('button.icon-btn.flat', { title: 'Remove from the member list (the role stays)', onclick: () => { cats.splice(i, 1); draw(); } }, '✕'));
+          // Only drag from the row itself, so typing in the name box still works.
+          name.addEventListener('mousedown', () => { row.draggable = false; });
+          name.addEventListener('blur', () => { row.draggable = true; });
           row.addEventListener('dragstart', (e) => { dragging = c; row.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
           row.addEventListener('dragend', () => { dragging = null; draw(); });
           row.addEventListener('dragover', (e) => {
@@ -157,15 +201,13 @@ B.memberlist = {
           });
           return row;
         }),
-        B.h('div.cat-fixed', B.h('span', '🟢'), B.h('b', label.value || 'Online'), B.h('span.hint', 'everyone else who’s online')),
-        B.h('div.cat-fixed', B.h('span', '⚫'), B.h('b', 'Offline'), B.h('span.hint', 'everyone who’s offline')));
+        fixedRow('online', 'Online', 'everyone else online'),
+        fixedRow('offline', 'Offline', 'everyone offline'));
     };
-    label.addEventListener('input', draw);
     existing.addEventListener('change', () => {
       const r = s.roles.find((x) => x.id === Number(existing.value));
-      if (r) { cats.push({ id: r.id, name: r.name, was: r.name, colour: r.colour }); draw(); }
+      if (r) { cats.push({ id: r.id, name: r.name, was: r.name, colour: r.colour, emoji: r.listEmoji || null }); draw(); }
     });
-    const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
     const add = () => {
       const n = newName.value.trim();
       if (!n) return;
@@ -173,20 +215,18 @@ B.memberlist = {
       if (cats.some((c) => same(c.name, n))) return B.toast(`${n} is already a category`);
       // A role with that name already? Use it rather than making a second one.
       const r = s.roles.find((x) => !x.isDefault && same(x.name, n));
-      cats.push(r ? { id: r.id, name: r.name, was: r.name, colour: r.colour } : { name: n, colour: null, isNew: true });
+      cats.push(r ? { id: r.id, name: r.name, was: r.name, colour: r.colour, emoji: r.listEmoji || null } : { name: n, colour: null, isNew: true, emoji: null });
       draw();
     };
     newName.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
     draw();
 
     B.ui.modal('Member list categories', B.h('div.cat-editor',
-      B.h('div.hint', 'Categories are roles shown as their own section in the member list. Drag them (or use the arrows) into the order you want. People appear under the highest one they have, while they’re online.'),
+      B.h('div.hint', 'Categories are roles shown as their own section in the member list. Drag them (or use the arrows) into the order you want, rename anything, and tap ＋😀 to give a section an emoji, your own custom ones included. People show under the highest category they’re in while they’re online.'),
       list,
       B.h('div.row-in', newName, B.h('button.btn', { onclick: add }, 'Add')),
       chips,
       existing,
-      B.h('label', 'Call everyone else'),
-      label,
       B.h('div.hint', 'To put someone in a category, right-click them in the member list → Roles and categories. Change what a category can do in Server settings → Roles.')), [
       ['Cancel', 'white', null],
       ['Save', '', async () => {
@@ -199,7 +239,13 @@ B.memberlist = {
               await B.api.patch(`/api/roles/${c.id}`, { name: c.name.trim() });
             }
           }
-          await B.api.put(`/api/servers/${s.id}/member-list`, { order: cats.map((c) => c.id), label: label.value.trim() });
+          await B.api.put(`/api/servers/${s.id}/member-list`, {
+            order: cats.map((c) => c.id),
+            emojis: Object.fromEntries(cats.map((c) => [c.id, c.emoji || null])),
+            owner: { label: fixed.owner.label.trim(), emoji: fixed.owner.emoji },
+            online: { label: fixed.online.label.trim(), emoji: fixed.online.emoji },
+            offline: { label: fixed.offline.label.trim(), emoji: fixed.offline.emoji },
+          });
           B.toast('Member list updated');
         } catch (e) { B.toast(e.message); return false; }
       }],

@@ -43,7 +43,7 @@ B.cemoji = {
     const hit = Map.prototype.get.call(B.cemoji.byId, id);
     if (hit) return hit;
     for (const s of B.servers?.servers?.values() || []) {
-      const e = s.emojis?.find((x) => x.id === id);
+      const e = s.emojis?.find((x) => x.id === id) || s.listEmojis?.find((x) => x.id === id);
       if (e) return e;
     }
     return undefined;
