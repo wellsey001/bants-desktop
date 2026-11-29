@@ -97,6 +97,19 @@ function createWindow() {
   });
 }
 
+// What you're up to (Steam game, Spotify), shared like Discord. Starts once the app says which
+// parts you've left switched on (Settings → Activity).
+const activity = require('./activity');
+let activityStarted = false;
+ipcMain.on('activity-prefs', (_e, p) => {
+  const prefs = { game: !!p?.game, music: !!p?.music };
+  if (!activityStarted) {
+    activityStarted = true;
+    activity.start((a) => { if (win && !win.isDestroyed()) win.webContents.send('activity', a); }, prefs);
+  } else activity.setPrefs(prefs);
+});
+ipcMain.handle('activity-now', () => activity.current());
+
 // The pop-out voice window can float above everything else.
 let popout = null;
 ipcMain.on('popout-on-top', (_e, on) => {

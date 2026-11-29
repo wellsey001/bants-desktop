@@ -229,7 +229,7 @@ B.ui = {
     const peer = s.peer(c);
     let sub = '';
     if (c.type === 'group') sub = c.members.map((m) => (m.user.id === s.me.id ? 'You' : m.user.displayName)).join(', ');
-    else if (peer?.online) sub = 'Online';
+    else if (peer?.online) sub = B.activity.line(B.activity.of(peer.id, peer.activity)) || 'Online';
     else if (peer?.lastSeen) sub = 'Last seen ' + B.dayLabel(peer.lastSeen).toLowerCase() + ' at ' + B.clock(peer.lastSeen);
     B.ui.head.replaceChildren(
       B.avatar(s.title(c), s.avatarOf(c), 42, c.type === 'group'),
@@ -478,6 +478,7 @@ B.ui = {
         B.h('button.btn.white', { onclick: (e) => { e.stopPropagation(); B.profiles.editMain(); } }, 'Edit profile')),
       B.h('label.pick-row', notif, 'Show notifications'),
       B.h('label.pick-row', sounds, 'Play sounds'),
+      B.activity.settingsSection(),
       B.isWeb ? null : B.h('label.pick-row', boot, `Start Bants when ${B.isLinux ? 'you log in' : 'Windows starts'} (in the tray)`),
       B.looks.settingsSection(),
       B.h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', margin: '6px 0 10px' } },

@@ -24,6 +24,7 @@ B.profiles = {
       status: u.customStatus,
       statusEmoji: u.statusEmoji,
       online: member.online,
+      activity: B.activity.of(u.id, member.activity),
       theme: u.themeColours, decoration: u.decoration, effect: u.profileEffect, nameStyle: u.nameStyle,
     };
   },
@@ -40,6 +41,7 @@ B.profiles = {
         B.h('div.pc-name', B.flair.name(p.name || 'Your name', p.nameStyle)),
         B.h('div.pc-user', '@' + (p.username || 'you'), p.pronouns ? B.h('span', ' · ' + p.pronouns) : null),
         p.status || p.statusEmoji ? B.h('div.pc-status', p.statusEmoji ? B.h('span', p.statusEmoji + ' ') : null, p.status || '') : null,
+        p.activity ? B.h('div.pc-activity', B.activity.card(p.activity)) : null,
         p.bio ? [B.h('div.pc-h', 'ABOUT ME'), B.h('div.pc-bio', p.bio)] : null,
         extra.roles?.length ? [B.h('div.pc-h', 'ROLES'), B.h('div.pc-roles', extra.roles.map((r) =>
           B.h('span.pc-role', B.h('span.role-dot', { style: { background: r.colour != null ? hexColour(r.colour) : 'var(--muted)' } }), r.name)))] : null,

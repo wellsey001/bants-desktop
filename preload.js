@@ -6,6 +6,10 @@ contextBridge.exposeInMainWorld('desktop', {
   setUnread: (count) => ipcRenderer.send('unread', count),
   setAppIcon: (icons) => ipcRenderer.send('app-icon', icons),
   popoutOnTop: (on) => ipcRenderer.send('popout-on-top', on),
+  // Activity: tell the app which parts are on; hear what you're playing or listening to.
+  setActivityPrefs: (p) => ipcRenderer.send('activity-prefs', p),
+  activityNow: () => ipcRenderer.invoke('activity-now'),
+  onActivity: (cb) => ipcRenderer.on('activity', (_e, a) => cb(a)),
   notify: (n) => ipcRenderer.send('notify', n),
   show: () => ipcRenderer.send('show'),
   version: () => ipcRenderer.invoke('version'),

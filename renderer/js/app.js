@@ -51,6 +51,7 @@ B.app = {
     B.ui.mount();
     B.web.ready();
     B.realtime.on((ev) => B.store.handle(ev));
+    B.activity.start();
     B.realtime.start();
     window.desktop?.onOpenChat((tag) => tag && B.ui.openChat(Number(tag)));
     window.desktop?.onUpdateReady((v) => B.ui.showUpdate(v));

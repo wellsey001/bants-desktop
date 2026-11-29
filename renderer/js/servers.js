@@ -1466,7 +1466,7 @@ B.servers = {
           return B.h('div.pick-row', { onclick: (e) => B.profiles.open(s.id, m.user.id, e) }, av,
             B.h('div', { style: { flex: 1 } },
               B.h('b', { style: colour ? { color: colour } : undefined }, S.shown(m)), S.roleIcon(s.id, m.user.id), m.user.id === s.ownerId ? ' 👑' : '', m.timeoutUntil ? ' ⏳' : '',
-              B.h('div', { style: { color: 'var(--muted)', fontSize: '12.5px' } }, m.user.customStatus || m.user.statusEmoji ? `${m.user.statusEmoji || ''} ${m.user.customStatus || ''}`.trim() : '@' + m.user.username)));
+              B.h('div', { style: { color: 'var(--muted)', fontSize: '12.5px' } }, B.activity.line(B.activity.of(m.user.id, m.activity)) || (m.user.customStatus || m.user.statusEmoji ? `${m.user.statusEmoji || ''} ${m.user.customStatus || ''}`.trim() : '@' + m.user.username))));
         }),
       ]));
     } catch (e) { list.replaceChildren(B.h('div.system', e.message)); }

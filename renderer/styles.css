@@ -676,3 +676,12 @@ body.popout { display: flex; flex-direction: column; height: 100vh; margin: 0; o
 .setup-mode span { font-size: 12.5px; color: var(--muted); }
 .setup-mode.on { border-color: var(--purple); box-shadow: 0 0 0 2px var(--purple); }
 .setup-card label, .setup-card .hint { text-align: left; }
+
+/* Activity (playing / listening) */
+.act-card { display: flex; gap: 10px; align-items: center; background: var(--hover); border-radius: 12px; padding: 8px; }
+.act-art { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; flex: none; }
+.act-art.wide { width: 120px; height: 56px; }
+.act-art.icon { display: flex; align-items: center; justify-content: center; font-size: 28px; background: var(--card); }
+.act-text { min-width: 0; font-size: 13px; }
+.act-text b, .act-text div { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-time { color: var(--muted); font-size: 12px; }
