@@ -58,6 +58,7 @@ B.api = {
   get: (p) => B.api.request('GET', p),
   post: (p, b = {}) => B.api.request('POST', p, b),
   patch: (p, b = {}) => B.api.request('PATCH', p, b),
+  put: (p, b = {}) => B.api.request('PUT', p, b),
   del: (p) => B.api.request('DELETE', p),
 
   /** Uploads a file with progress; resolves to { id, mime, size }. */
