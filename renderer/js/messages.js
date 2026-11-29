@@ -159,8 +159,9 @@ B.msgs = {
     return B.h('div.reactions' + (mine ? '.mine' : ''), m.reactions.map((r) =>
       B.h('span.reaction' + (r.userIds.includes(me) ? '.me' : '') + (r.superIds?.length ? '.super' : ''), {
         dataset: { mid: m.id, emoji: r.emoji },
-        title: r.userIds.map((id) => B.store.nameOf(B.store.conversations.get(m.conversationId), id)).join(', '),
+        title: r.userIds.map((id) => B.store.nameOf(B.store.conversations.get(m.conversationId), id)).join(', ') + ' (right-click to see everyone)',
         onclick: () => B.store.react(m, r.emoji).catch((e) => B.toast(e.message)),
+        oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); B.reactors.chat(m, r.emoji); },
       }, B.cemoji.label(r.emoji, 18), ` ${r.userIds.length > 1 ? r.userIds.length : ''}`)));
   },
 

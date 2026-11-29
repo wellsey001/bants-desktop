@@ -964,7 +964,8 @@ B.servers = {
       m.reactions?.length ? B.h('div.srv-reactions', m.reactions.map((r) => B.h('button.reaction' + (r.userIds.includes(me) ? '.me' : '') + (r.superIds?.length ? '.super' : ''), {
         dataset: { mid: m.id, emoji: r.emoji },
         onclick: (e) => S.react(m, r.emoji, e.shiftKey).catch((err) => B.toast(err.message)),
-        title: B.cemoji.parse(r.emoji) ? `:${B.cemoji.parse(r.emoji).name}:` : r.emoji,
+        oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); B.reactors.channel(s.id, m, r.emoji); },
+        title: r.userIds.map((id) => (id === me ? 'You' : S.shown(S.member(s.id, id)))).slice(0, 10).join(', ') + (r.userIds.length > 10 ? ` and ${r.userIds.length - 10} more` : '') + ' (right-click to see everyone)',
       }, B.cemoji.label(r.emoji, 18), ` ${r.userIds.length}`))) : null,
       m.failed ? B.h('div.fail-line', "Didn't send. ",
         B.h('a', { href: '#', onclick: (e) => { e.preventDefault(); m.failed = false; m.pending = true; S.renderMessages(); S.deliver(m); } }, 'Try again'), ' · ',
@@ -990,6 +991,7 @@ B.servers = {
     B.ui.menu(x, y, [
       has(p, P.SEND_MESSAGES) ? ['↩', 'Reply', () => S.reply(m)] : null,
       m.body ? ['📋', 'Copy text', () => navigator.clipboard.writeText(S.plain(m.body, s.id))] : null,
+      m.reactions?.length ? ['😀', 'View reactions', () => B.reactors.channel(s.id, m)] : null,
       c.type !== 'thread' && has(p, P.CREATE_THREADS) ? ['🧵', 'Start a thread', async () => {
         try {
           const t = await B.api.post(`/api/channels/${c.id}/threads`, { messageId: m.id, name: S.plain(m.body, s.id).slice(0, 40) });

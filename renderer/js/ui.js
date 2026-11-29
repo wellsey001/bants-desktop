@@ -305,6 +305,7 @@ B.ui = {
       m.body && m.kind !== 'poll' && m.kind !== 'location' ? ['📋', 'Copy', () => navigator.clipboard.writeText(m.body)] : null,
       ['↪', 'Forward', () => B.ui.forwardDialog(m)],
       mine && m.kind === 'text' && Date.now() - m.createdAt < 15 * 60_000 ? ['✏️', 'Edit', () => B.composer.edit(m)] : null,
+      m.reactions?.length ? ['😀', 'View reactions', () => B.reactors.chat(m)] : null,
       mine ? ['ℹ️', 'Info', () => B.ui.messageInfo(conv, m)] : null,
       mine ? ['↶', 'Unsend', () => B.ui.confirm('Unsend this message?', "It'll disappear from everyone's phone in this chat.", 'Unsend', () => s.unsend(m).catch((e) => B.toast(e.message)))] : null,
     ], { header });
