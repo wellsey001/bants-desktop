@@ -481,6 +481,11 @@ B.ui = {
       B.h('label.pick-row', notif, 'Show notifications'),
       B.h('label.pick-row', sounds, 'Play sounds'),
       B.activity.settingsSection(),
+      B.store.serverInfo?.servers ? [
+        B.h('label', 'Servers'),
+        B.h('label.pick-row', B.h('input', { type: 'checkbox', checked: !B.servers.hidden(), onchange: (e) => B.servers.setHidden(!e.target.checked) }), 'Show Servers'),
+        B.h('div.hint', 'Turn this off to use Bants just for chats on this device. You stay in your servers and can turn it back on any time.'),
+      ] : null,
       B.isWeb ? null : B.h('label.pick-row', boot, `Start Bants when ${B.isLinux ? 'you log in' : 'Windows starts'} (in the tray)`),
       B.looks.settingsSection(),
       B.h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', margin: '6px 0 10px' } },
