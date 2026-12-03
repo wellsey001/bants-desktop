@@ -44,9 +44,22 @@ B.servers = {
 
   // ───────────── start-up ─────────────
 
+  /** "Just chats, please": the person has switched Servers off on this device (Settings). */
+  hidden: () => { try { return localStorage.getItem('serversOff') === 'on'; } catch { return false; } },
+
+  setHidden(off) {
+    const S = B.servers;
+    try { localStorage.setItem('serversOff', off ? 'on' : 'off'); } catch {}
+    S.available = !!B.store.serverInfo?.servers && !off;
+    if (!S.available) { S.mode = 'chats'; S.servers.clear(); }
+    else S.load().catch(() => {});
+    B.ui.applyMode();
+    S.changed();
+  },
+
   init() {
     const S = B.servers;
-    S.available = !!B.store.serverInfo?.servers;
+    S.available = !!B.store.serverInfo?.servers && !S.hidden();
     if (!S.available) S.mode = 'chats';
     B.realtime.on((ev) => S.handle(ev));
     if (S.available) S.load().catch(() => {});
@@ -164,11 +177,13 @@ B.servers = {
 
   handle(ev) {
     const S = B.servers;
+    // Servers switched off: ignore everything about them (no unread dots, no notifications).
+    if (S.hidden() && ev.type !== '_connected') return;
     switch (ev.type) {
       case '_connected':
         B.api.get('/api/server').then((info) => {
           const was = S.available;
-          S.available = !!info?.servers;
+          S.available = !!info?.servers && !S.hidden();
           B.store.serverInfo = info || B.store.serverInfo;
           if (S.available) S.load().catch(() => {});
           if (was !== S.available) B.ui.applyMode();
