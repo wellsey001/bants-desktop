@@ -815,3 +815,19 @@ button.link:disabled { opacity: 0.6; cursor: default; }
 .cat-row.fixed .cat-grip { cursor: default; width: 18px; text-align: center; }
 .mp-emoji { margin-right: 5px; display: inline-flex; vertical-align: -3px; }
 .mp-emoji .cemoji { width: 16px; height: 16px; }
+
+/* ───────────── server tags ───────────── */
+.server-tag { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px 0 4px; height: 18px; border-radius: 6px; font-size: 11px; font-weight: 800; letter-spacing: 0.3px; vertical-align: 2px; margin-left: 6px; cursor: pointer; line-height: 1; border: 1.5px solid rgba(0,0,0,0.25); white-space: nowrap; }
+.server-tag.big { height: 28px; font-size: 15px; padding: 0 10px 0 7px; border-radius: 9px; margin: 0; }
+.server-tag .tag-badge { font-size: 11px; display: inline-flex; }
+.server-tag.big .tag-badge { font-size: 16px; }
+img.tag-badge { object-fit: contain; }
+.sender .server-tag, .pc-name .server-tag { margin-left: 2px; }
+.tag-about { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; min-width: 260px; }
+.tag-from { display: flex; gap: 10px; align-items: center; }
+.tag-options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.tag-option { border: 2px solid var(--outline); background: var(--card); border-radius: 10px; padding: 6px 10px; cursor: pointer; font: inherit; font-weight: 700; color: var(--text); }
+.tag-option.on { outline: 3px solid var(--yellow); }
+.tag-option .server-tag { margin: 0; }
+.tag-edit-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.tag-preview { margin-top: 6px; font-size: 14px; }

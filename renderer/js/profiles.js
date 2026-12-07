@@ -25,7 +25,7 @@ B.profiles = {
       statusEmoji: u.statusEmoji,
       online: member.online,
       activity: B.activity.of(u.id, member.activity),
-      theme: u.themeColours, decoration: u.decoration, effect: u.profileEffect, nameStyle: u.nameStyle,
+      theme: u.themeColours, decoration: u.decoration, effect: u.profileEffect, nameStyle: u.nameStyle, tag: u.tag,
     };
   },
 
@@ -38,7 +38,7 @@ B.profiles = {
     return B.h('div.pc' + (theme ? '.themed' : ''), { style: theme ? { background: theme } : undefined },
       banner, av,
       B.h('div.pc-body',
-        B.h('div.pc-name', B.flair.name(p.name || 'Your name', p.nameStyle)),
+        B.h('div.pc-name', B.flair.name(p.name || 'Your name', p.nameStyle), p.tag ? ' ' : null, B.tags.pill(p.tag)),
         B.h('div.pc-user', '@' + (p.username || 'you'), p.pronouns ? B.h('span', ' · ' + p.pronouns) : null),
         p.status || p.statusEmoji ? B.h('div.pc-status', p.statusEmoji ? B.h('span', p.statusEmoji + ' ') : null, p.status || '') : null,
         p.activity ? B.h('div.pc-activity', B.activity.card(p.activity)) : null,
@@ -158,7 +158,7 @@ B.profiles = {
     const draw = () => preview.replaceChildren(P.card({
       name: st.displayName, displayName: st.displayName, username: me.username, avatar: st.avatar, banner: st.banner,
       accent: st.accentColour, pronouns: st.pronouns, bio: st.about, status: st.customStatus, statusEmoji: st.statusEmoji, online: true,
-      theme: st.themeColours, decoration: st.decoration, nameStyle: st.nameStyle,
+      theme: st.themeColours, decoration: st.decoration, nameStyle: st.nameStyle, tag: B.store.me.tag,
     }), (() => {
       // Show the effect when it's picked.
       if (st.profileEffect !== lastEffect) { lastEffect = st.profileEffect; setTimeout(() => B.flair.play(preview.querySelector('.pc'), st.profileEffect), 0); }
@@ -196,7 +196,8 @@ B.profiles = {
         B.h('label', 'Avatar'), picBtns('avatar', 'avatar'),
         B.h('label', 'Banner'), picBtns('banner', 'banner'),
         B.h('label', 'Profile colour (shows when there\'s no banner)'), swatches,
-        B.flair.editorFields(st, draw)),
+        B.flair.editorFields(st, draw),
+        B.tags.chooser()),
       B.h('div.pe-preview', B.h('div.pc-h', 'PREVIEW'), preview)), [
       ['Cancel', 'white', null],
       ['Save', '', async () => {

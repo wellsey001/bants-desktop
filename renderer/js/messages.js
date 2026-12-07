@@ -58,7 +58,7 @@ B.msgs = {
     const isSticker = m.kind === 'sticker';
     const emojiOnly = m.kind === 'text' && !m.deleted && B.isOnlyEmoji(m.body);
     const bubble = B.h('div.bubble' + (isSticker ? '.sticker' : '') + (emojiOnly ? '.emoji-only' : '') + (slap ? '.slap' : ''));
-    if (!mine && group && firstInRun && !isSticker) bubble.append(B.h('div.sender', sender?.displayName || 'Someone'));
+    if (!mine && group && firstInRun && !isSticker) bubble.append(B.h('div.sender', sender?.displayName || 'Someone', sender?.tag ? ' ' : null, B.tags.pill(sender?.tag)));
 
     if (m.deleted) {
       bubble.append(B.h('div.text', { style: { fontStyle: 'italic', opacity: 0.7 } }, 'This message was deleted'));
