@@ -546,6 +546,9 @@ B.servers = {
       has(p, P.CREATE_INVITE) ? ['🔗', 'Invite people', () => S.inviteDialog(s)] : null,
       ['👥', 'Members', () => S.membersDialog(s)],
       has(p, P.MANAGE_ROLES) ? ['🗂️', 'Member list categories', () => B.memberlist.editCategories(s)] : null,
+      s.tag ? (B.store.me?.tagServerId === s.id
+        ? ['🏷️', 'Take off the server tag', () => B.tags.wear(null)]
+        : ['🏷️', `Wear the ${s.tag.text} tag`, () => B.tags.wear(s.id)]) : null,
       ['🪪', 'Edit server profile', () => B.profiles.editServer(s)],
       ['📅', 'Events', () => B.community.eventsDialog(s)],
       s.rules ? ['📜', 'Server rules', () => B.ui.modal(`${s.name} rules`, B.h('div.rules-text.chunky', s.rules), [['Close', 'white', null]])] : null,
@@ -756,7 +759,7 @@ B.servers = {
             oncontextmenu: (e) => B.memberlist.menu(e, s, m),
           }, av,
           B.h('div.mp-text',
-            B.h('div.mp-name', B.h('span', { style: colour ? { color: colour } : undefined }, S.shown(m)), S.roleIcon(s.id, m.user.id),
+            B.h('div.mp-name', B.h('span', { style: colour ? { color: colour } : undefined }, S.shown(m)), B.tags.pill(m.user.tag), S.roleIcon(s.id, m.user.id),
               m.user.id === s.ownerId ? B.h('span.mp-mark', { title: 'Server creator' }, S.OWNER_MARK) : null,
               m.timeoutUntil ? B.h('span', { title: 'Timed out' }, ' ⏳') : null),
             sub ? B.h('div.mp-sub', sub) : null));
@@ -1081,6 +1084,7 @@ B.servers = {
       grouped ? null : B.h('div.who',
         B.h('span.author.clickable', { onclick: (e) => m.author?.id && B.profiles.open(s.id, m.author.id, e) }, B.flair.name(S.shown(m.author) || 'Deleted account', m.author?.nameStyle, colour)),
         m.author?.bot ? B.h('span.bot-tag', 'BOT') : null,
+        m.author?.id ? B.tags.pill(B.tags.of(m.author.id, m.author.tag)) : null,
         m.author?.id ? S.roleIcon(s.id, m.author.id) : null,
         m.author?.id === s.ownerId ? B.h('span', { title: 'Server creator' }, ' ' + B.servers.OWNER_MARK) : null,
         B.h('span.time', B.clock(m.createdAt))),
@@ -1680,8 +1684,9 @@ B.servers = {
       } }, '＋ New role'),
     ] : null;
     const owner = s.ownerId === B.store.me.id;
+    const [tagFields, tagChanges] = B.tags.editor(s);
     B.ui.modal('Server settings', B.h('div',
-      has(p, P.MANAGE_SERVER) ? [B.h('label', 'Server name'), name, B.h('label', "What's it about?"), desc, ...looks] : null,
+      has(p, P.MANAGE_SERVER) ? [B.h('label', 'Server name'), name, B.h('label', "What's it about?"), desc, ...looks, ...tagFields] : null,
       roleList,
       owner ? B.h('button.btn.pink', { style: { marginTop: '16px' }, onclick: () => B.ui.confirm(`Delete ${s.name}?`, "Every channel and message goes, for everyone. This can't be undone.", 'Delete', async () => {
         try {
@@ -1696,7 +1701,7 @@ B.servers = {
       ['Close', 'white', null],
       has(p, P.MANAGE_SERVER) ? ['Save', '', async () => {
         try {
-          const fresh = await B.api.patch(`/api/servers/${s.id}`, { name: name.value, description: desc.value, ...pics, vanity: vanity.value.trim().toLowerCase() || null });
+          const fresh = await B.api.patch(`/api/servers/${s.id}`, { name: name.value, description: desc.value, ...pics, vanity: vanity.value.trim().toLowerCase() || null, ...tagChanges() });
           S.servers.set(fresh.id, fresh);
           S.changed();
         } catch (e) { B.toast(e.message); return false; }
